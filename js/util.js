@@ -75,10 +75,22 @@
   U.monthName = function (year, month, lang) {
     var d = new Date(year, month, 1);
     try {
-      return d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { month: 'long', year: 'numeric' });
+      return U.dateFormatter(lang, { month: 'long', year: 'numeric' }).format(d);
     } catch (e) {
       return d.getFullYear() + '-' + U.pad(d.getMonth() + 1);
     }
+  };
+
+  /* toLocaleDateString builds a new Intl formatter on every call, which made
+     long lists spend most of their render time formatting dates. One
+     formatter per (locale, options) is reused instead; the output is the same. */
+  var dateFormatters = {};
+  U.dateFormatter = function (lang, opts) {
+    var locale = lang === 'zh' ? 'zh-CN' : 'en-GB';
+    var k = locale + JSON.stringify(opts);
+    var f = dateFormatters[k];
+    if (!f) f = dateFormatters[k] = new Intl.DateTimeFormat(locale, opts);
+    return f;
   };
 
   U.formatDate = function (key, lang, opts) {
@@ -86,7 +98,7 @@
     var d = U.fromKey(key);
     opts = opts || { day: 'numeric', month: 'short' };
     try {
-      return d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', opts);
+      return U.dateFormatter(lang, opts).format(d);
     } catch (e) { return key; }
   };
 
@@ -107,7 +119,7 @@
 
   U.weekdayShort = function (key, lang) {
     try {
-      return U.fromKey(key).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { weekday: 'short' });
+      return U.dateFormatter(lang, { weekday: 'short' }).format(U.fromKey(key));
     } catch (e) { return ''; }
   };
 

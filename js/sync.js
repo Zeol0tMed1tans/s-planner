@@ -44,9 +44,12 @@
   var sdkPromise = null;
   var pollTimer = null;
   var flushTimer = null;
-  var es = null;
+  var esStop = null;       // closes the live EventSource subscription
   var backoff = 0;
   var busySince = 0;
+  var lastNetAt = 0;       // last time a sync request started or settled
+  var pushFails = 0;       // consecutive failed uploads
+  var pushRetryAt = 0;     // background uploads wait until this time
   var listeners = [];
   var busy = false;
   var streamQueued = false;
@@ -77,27 +80,17 @@
   /* ------------------------------------------------------------------ */
   /* SDK loading (cloud transport)                                       */
   /* ------------------------------------------------------------------ */
-  var SDK_URL = 'https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js';
-
+  /* The cloud transport is retired. Its SDK was fetched at runtime from a CDN
+     under a floating `@dev` tag with no integrity check, so any bad or hostile
+     publish would have run inside the app's origin. Nothing in the app uses
+     cloud mode: a legacy cloud config is cleared in SYNC.init and no script is
+     ever injected. A page that already provides the SDK itself still works. */
   function loadSdk() {
     if (sdkPromise) return sdkPromise;
-    sdkPromise = new Promise(function (resolve, reject) {
-      if (global.WorkBuddyCloud && global.WorkBuddyCloud.createWorkBuddyCloud) {
-        return resolve(global.WorkBuddyCloud);
-      }
-      var s = document.createElement('script');
-      s.src = SDK_URL;
-      s.async = true;
-      var done = false;
-      s.onload = function () {
-        done = true;
-        if (global.WorkBuddyCloud && global.WorkBuddyCloud.createWorkBuddyCloud) resolve(global.WorkBuddyCloud);
-        else reject(new Error('SDK global missing'));
-      };
-      s.onerror = function () { if (!done) reject(new Error('SDK failed to load')); };
-      document.head.appendChild(s);
-      setTimeout(function () { if (!done && !(global.WorkBuddyCloud)) reject(new Error('SDK load timed out')); }, 20000);
-    });
+    sdkPromise = (global.WorkBuddyCloud && global.WorkBuddyCloud.createWorkBuddyCloud)
+      ? Promise.resolve(global.WorkBuddyCloud)
+      : Promise.reject(new Error('cloud sync is no longer available'));
+    sdkPromise.catch(function () {});
     return sdkPromise;
   }
 
@@ -241,8 +234,20 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: relayTransport.token(), device: Store.meta().deviceName, rows: rows })
       }).then(function (r) {
-        if (!r.ok) throw new Error('push failed ' + r.status);
-        return r.json();
+        if (!r.ok) {
+          var e = new Error('push failed ' + r.status);
+          e.status = r.status;
+          throw e;
+        }
+        return r.json().then(function (j) {
+          /* An error reported in the body must not mark the rows as uploaded. */
+          if (j && j.ok === false) {
+            var bodyErr = new Error((j && j.error) || 'push rejected');
+            bodyErr.status = r.status;
+            throw bodyErr;
+          }
+          return j;
+        });
       });
     },
     pull: function (since) {
@@ -259,10 +264,13 @@
       if (/^https?:\/\/(?:[^/@]+\.)?(?:loca\.lt|lhr\.life|agentos-app\.run)(?::\d+)?\/?$/i.test(relayTransport.base())) return null;
       try {
         var url = relayTransport.base() + '/api/sync/stream?code=' + encodeURIComponent(relayTransport.token());
-        es = new EventSource(withRelayQuery(url));
-        es.addEventListener('changed', function () { onChange(); });
-        es.onerror = function () { /* polling keeps working */ };
-        return function () { try { es.close(); } catch (e) {} es = null; };
+        /* Keep the EventSource local and hand back only a closer. Storing both
+           in one variable lost the EventSource, so it was never closed and
+           every re-subscribe leaked another open connection. */
+        var source = new EventSource(withRelayQuery(url));
+        source.addEventListener('changed', function () { onChange(); });
+        source.onerror = function () { /* polling keeps working */ };
+        return function () { try { source.close(); } catch (e) {} };
       } catch (e) { return null; }
     }
   };
@@ -281,7 +289,8 @@
       opts.signal = ctl.signal;
       timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, ms || 15000);
     }
-    var done = function () { if (timer) { clearTimeout(timer); timer = null; } };
+    lastNetAt = Date.now();
+    var done = function () { lastNetAt = Date.now(); if (timer) { clearTimeout(timer); timer = null; } };
     return fetch(url, opts).then(function (r) { done(); return r; },
                                  function (e) { done(); throw e; });
   }
@@ -289,7 +298,7 @@
   function transport() {
     if (!cfg) return null;
     if (cfg.mode === 'relay') return relayTransport;
-    if (cfg.mode === 'cloud') return cloudTransport;
+    /* cloud mode is retired, see loadSdk */
     return null;
   }
 
@@ -330,12 +339,9 @@
       rec._dirty = false;
       if (Store.applyRemote(r.collection, r.record_id, rec)) changed = true;
     });
-    /* V8.1.25 — after a merge that brought in subjects, merge same-named
-       duplicates immediately instead of waiting for the next cold start. */
-    if (changed && typeof Store.dedupeSubjectsNow === 'function' &&
-        rows.some(function (r) { return r && r.collection === 'subjects'; })) {
-      try { Store.dedupeSubjectsNow(); } catch (e) {}
-    }
+    /* No automatic subject merge after a pull: same-named subjects can be
+       separate sections, and only Store.mergeSubjects (user-confirmed) moves
+       references with a tombstone the other devices can follow. */
     return changed;
   }
 
@@ -350,23 +356,56 @@
     var chunks = [];
     for (var i = 0; i < rows.length; i += BATCH) chunks.push(rows.slice(i, i + BATCH));
 
+    var dirtyByKey = {};
+    dirty.forEach(function (d) {
+      var k = d.collection + '\u0000' + d.id;
+      if (!dirtyByKey[k]) dirtyByKey[k] = d;
+    });
+    function markSent(chunk) {
+      chunk.forEach(function (r) {
+        var src = dirtyByKey[r.collection + '\u0000' + r.record_id];
+        if (src && (src.record._rev || 0) === r.rev) Store.markClean(r.collection, r.record_id, r.rev);
+      });
+    }
+    /* A batch the relay refuses as too large is split until it fits; a row
+       that is still refused on its own stays dirty and is retried later. */
+    function pushChunk(chunk) {
+      return t.push(chunk).then(function () { markSent(chunk); }, function (err) {
+        if (err && err.status === 413 && chunk.length > 1) {
+          var half = Math.ceil(chunk.length / 2);
+          var firstErr = null;
+          return pushChunk(chunk.slice(0, half)).catch(function (e) { firstErr = e; })
+            .then(function () { return pushChunk(chunk.slice(half)); })
+            .then(function () { if (firstErr) throw firstErr; });
+        }
+        throw err;
+      });
+    }
+    /* One failing batch no longer stops the batches after it. The first error
+       is still reported once every batch has had its turn. */
     function sendChunks() {
       var chain = Promise.resolve();
+      var firstErr = null;
       chunks.forEach(function (chunk) {
         chain = chain.then(function () {
-          return t.push(chunk).then(function () {
-            chunk.forEach(function (r) {
-              var src = dirty.filter(function (d) { return d.collection === r.collection && d.id === r.record_id; })[0];
-              if (src && src.record._rev === r.rev) Store.markClean(r.collection, r.record_id, r.rev);
-            });
-          });
+          return pushChunk(chunk).catch(function (e) { if (!firstErr) firstErr = e; });
         });
       });
-      return chain;
+      return chain.then(function () { if (firstErr) throw firstErr; });
     }
     /* A slow create may still be in flight when the user deletes the record.
-       Serialize uploads (but not pulls) so the delete can never overtake it. */
-    var queued = uploadChain.then(sendChunks, sendChunks);
+       Serialize uploads (but not pulls) so the delete can never overtake it.
+       Failures back off exponentially (1 s doubling to 60 s, with jitter) so
+       background rounds stop resending the whole outbox twice a second. */
+    var queued = uploadChain.then(sendChunks, sendChunks).then(function () {
+      pushFails = 0;
+      pushRetryAt = 0;
+    }, function (err) {
+      pushFails = Math.min(pushFails + 1, 16);
+      var wait = Math.min(60000, 1000 * Math.pow(2, pushFails - 1));
+      pushRetryAt = Date.now() + Math.round(wait * (0.75 + Math.random() * 0.5));
+      throw err;
+    });
     uploadChain = queued.catch(function () { /* the next edit may still retry */ });
     return queued;
   }
@@ -474,8 +513,19 @@
     } else if (reason === 'stream-recovery') {
       work = reconcileRoom();
     } else {
-      work = flush().then(function () { return pullOnce(); }).then(function (r) {
+      /* An upload that keeps failing must not stop incoming changes: pull
+         anyway, then report the upload error so the cycle still backs off.
+         Background rounds skip the upload while it is backing off. */
+      var pushErr = null;
+      var background = ['poll', 'sweep', 'burst', 'stream', 'stream-queued', 'visible', 'focus'];
+      var pushStep = (pushRetryAt && Date.now() < pushRetryAt && background.indexOf(reason) >= 0)
+        ? Promise.resolve()
+        : flush().catch(function (e) { pushErr = e; });
+      work = pushStep.then(function () { return pullOnce(); }).then(function (r) {
         if (r && r.truncated) { Store.setCursor(0); return reconcileRoom(); }
+        return r;
+      }).then(function (r) {
+        if (pushErr) throw pushErr;
         return r;
       });
     }
@@ -538,7 +588,10 @@
       }
       /* Belt and braces: if a cycle somehow never finished, free the lock
          rather than staying silent for the rest of the session. */
-      if (busy && busySince && Date.now() - busySince > 15000) {
+      /* Measured from the last request activity, not the start of the round:
+         a long paginated recovery is busy, not stuck. Every request aborts
+         after 15 s, so 20 s of silence means nothing is in flight. */
+      if (busy && busySince && Date.now() - Math.max(busySince, lastNetAt) > 20000) {
         busy = false;
         state.phase = 'error';
         state.lastError = 'timed out';
@@ -608,6 +661,11 @@
   }
 
   SYNC.state = function () { return Object.assign({}, state); };
+  /* The relay this pairing actually talks to (it may be the backup after a
+     failover), or '' when not paired through a relay. */
+  SYNC.relayBase = function () {
+    return (cfg && cfg.mode === 'relay' && cfg.relayUrl) ? relayTransport.base() : '';
+  };
   SYNC.on = function (fn) { listeners.push(fn); return function () { listeners = listeners.filter(function (f) { return f !== fn; }); }; };
   SYNC.isConfigured = function () { return !!(cfg && (cfg.mode === 'cloud' ? (cfg.endpoint && cfg.publishableKey) : cfg.relayUrl)); };
   SYNC.transportName = function () { return cfg ? cfg.mode : 'off'; };
@@ -617,13 +675,10 @@
 
   SYNC.init = function (options) {
     cfg = loadCfg();
-    var injected = (options && options.cloud) || global.CLOUD_CONFIG || null;
-    if (injected && injected.endpoint && injected.publishableKey) {
-      if (!cfg || cfg.mode !== 'cloud' || cfg.endpoint !== injected.endpoint) {
-        var keep = cfg && cfg.mode === 'relay' ? cfg : null;
-        if (!keep) saveCfg({ mode: 'cloud', endpoint: injected.endpoint, publishableKey: injected.publishableKey });
-      }
-    }
+    /* Cloud mode is retired (see loadSdk). A leftover cloud config would only
+       try to load the remote SDK, so it is cleared and injected cloud configs
+       are ignored. Relay pairings are untouched. */
+    if (cfg && cfg.mode === 'cloud') saveCfg(null);
     state.online = navigator.onLine !== false;
     if (cfg) {
       state.transport = cfg.mode;
@@ -659,7 +714,7 @@
     function startSweeper() {
       if (sweepTimer) return;
       sweepTimer = setInterval(function () {
-        if (!cfg || busy) return;
+        if (!cfg || busy || (pushRetryAt && Date.now() < pushRetryAt)) return;
         try { if (Store.dirty().length) cycle('sweep'); } catch (e) { /* ignore */ }
       }, 500);
     }
@@ -714,16 +769,8 @@
     return SYNC;
   };
 
-  SYNC.configureCloud = function (publicConfig) {
-    if (!publicConfig || !publicConfig.endpoint || !publicConfig.publishableKey) return false;
-    saveCfg({ mode: 'cloud', endpoint: publicConfig.endpoint, publishableKey: publicConfig.publishableKey });
-    state.transport = 'cloud';
-    state.phase = 'idle';
-    emit();
-    cycle('configure');
-    schedulePoll();
-    return true;
-  };
+  /* Retired: never switch to the transport that loads remote code. */
+  SYNC.configureCloud = function () { return false; };
 
   SYNC.configureRelay = function (relayUrl, code) {
     saveCfg({ mode: 'relay', relayUrl: relayUrl, code: code || '' });
@@ -746,7 +793,7 @@
     state.code = '';
     state.devices = [];
     state.deviceCount = 0;
-    if (es) { try { es.close(); } catch (e) {} es = null; }
+    stopStream();
     clearTimeout(pollTimer);
     emit();
   };
@@ -808,7 +855,7 @@
       state.email = '';
       state.code = '';
       Store.setMeta({ email: '', syncEnabled: false });
-      if (es) { try { es.close(); } catch (e) {} es = null; }
+      stopStream();
       emit();
     });
   };
@@ -1191,39 +1238,98 @@
   }
 
   /* Keep one live SSE subscription for the active relay config. */
+  function stopStream() {
+    var stop = esStop;
+    esStop = null;
+    if (typeof stop === 'function') { try { stop(); } catch (e) {} }
+  }
+
   function subscribeRelay() {
-    if (es) { try { es.close(); } catch (e) {} es = null; }
+    stopStream();
     var t = transport();
     if (!t || !t.subscribe) return;
-    es = t.subscribe(streamNow) || null;
+    esStop = t.subscribe(streamNow) || null;
   }
   SYNC.subscribeRelay = subscribeRelay;
 
   /* Accept ?pair=CODE (used by the packaged .exe / .apk so they pair with no
-     typing at all) and ?relay=URL for a self-hosted relay. The parameter is
-     removed from the address bar immediately. */
-  SYNC.consumePairLink = function () {
+     typing at all) and ?relay=URL for a self-hosted relay. The parameters are
+     removed from the address bar immediately.
+
+     A link must never re-pair a device on its own: pairing uploads every
+     local record to that room, so a crafted link could copy a student's data
+     to someone else's room or server. The app passes `options.confirm(info)`,
+     which shows the code and host and resolves to true only when the user
+     agrees. Without that callback nothing is paired (the safe default).
+     `relay` is accepted only when it is one of KNOWN_RELAYS (https) or this
+     page's own origin; any other relay makes the whole link be ignored.
+     A link for the pairing this device already has is a no-op. */
+  function trustedRelayOrigin(raw) {
+    var u;
+    try { u = new URL(String(raw || ''), global.location.href); } catch (e) { return ''; }
+    var origin = u.origin;
+    var here = (global.location && global.location.origin) || '';
+    if (here && here !== 'null' && origin === here) return origin;
+    if (u.protocol !== 'https:') return '';
+    var known = (SYNC.KNOWN_RELAYS || []).map(function (k) { return String(k || '').replace(/\/+$/, ''); });
+    return known.indexOf(origin) >= 0 ? origin : '';
+  }
+  SYNC.isTrustedRelay = function (url) { return !!trustedRelayOrigin(url); };
+
+  SYNC.consumePairLink = function (options) {
     if (!global.location || !global.location.search) return Promise.resolve(null);
     var q = {};
     global.location.search.replace(/^\?/, '').split('&').forEach(function (kv) {
       if (!kv) return;
       var i = kv.indexOf('=');
-      var k = decodeURIComponent(i < 0 ? kv : kv.slice(0, i));
-      var v = decodeURIComponent(i < 0 ? '' : kv.slice(i + 1));
-      q[k] = v;
+      try {
+        var k = decodeURIComponent(i < 0 ? kv : kv.slice(0, i));
+        var v = decodeURIComponent(i < 0 ? '' : kv.slice(i + 1));
+        q[k] = v;
+      } catch (e) { /* a malformed pair is ignored */ }
     });
-    var code = q.pair || q.code || '';
-    var relay = q.relay || '';
+    var code = String(q.pair || q.code || '').trim().toLowerCase();
+    var relay = String(q.relay || '').trim();
     if (!code && !relay) return Promise.resolve(null);
 
+    /* Strip only the pairing parameters. Others (sharecode on gated hosts)
+       are still needed by later requests. */
     if (global.history && global.history.replaceState) {
       try {
-        var clean = global.location.pathname + (global.location.hash || '');
-        global.history.replaceState(null, '', clean);
+        var here = new URL(global.location.href);
+        ['pair', 'code', 'relay'].forEach(function (k) { here.searchParams.delete(k); });
+        global.history.replaceState(null, '', here.pathname + here.search + here.hash);
       } catch (e) {}
     }
-    if (relay) savePair(code || SYNC.pairCode() || SYNC.newPairCode(), relay);
-    return SYNC.pair(code, relay || undefined).catch(function () { return null; });
+
+    if (code && !/^[a-z0-9][a-z0-9-]{3,63}$/.test(code)) return Promise.resolve(null);
+    var relayOrigin = '';
+    if (relay) {
+      relayOrigin = trustedRelayOrigin(relay);
+      if (!relayOrigin) return Promise.resolve(null);
+    }
+
+    var current = activeCode();
+    var currentRelay = (cfg && cfg.mode === 'relay') ? relayTransport.base() : '';
+    if (current && (!code || code === current) && (!relayOrigin || relayOrigin === currentRelay)) {
+      return Promise.resolve(null);
+    }
+
+    var confirmFn = options && options.confirm;
+    if (typeof confirmFn !== 'function') return Promise.resolve(null);
+    var host = relayOrigin || currentRelay || ((loadPair() && loadPair().url) || '') ||
+      ((global.location && global.location.origin) || '');
+    var info = {
+      code: code || current || '',
+      host: String(host).replace(/^https?:\/\//, ''),
+      relay: relayOrigin,
+      replacing: !!current,
+      currentCode: current
+    };
+    return Promise.resolve().then(function () { return confirmFn(info); }).then(function (ok) {
+      if (ok !== true) return null;
+      return SYNC.pair(code, relayOrigin || undefined);
+    }).catch(function () { return null; });
   };
 
   global.SYNC = SYNC;

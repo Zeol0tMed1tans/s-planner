@@ -1,0 +1,18 @@
+{
+  "name": "s-planner",
+  "private": true,
+  "version": "9.1.0",
+  "description": "Local-first study planner: timetable, homework, grades, notes and study tools.",
+  "type": "module",
+  "scripts": {
+    "build": "node build-tools/build-folio.mjs && node build-tools/build.mjs",
+    "build:check": "node build-tools/build-folio.mjs --check && node build-tools/build.mjs --check",
+    "build:folio": "node build-tools/build-folio.mjs",
+    "wasm": "sh build-tools/build-wasm.sh",
+    "test": "node build-tools/test-wasm.mjs",
+    "serve": "python3 -m http.server 8080"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

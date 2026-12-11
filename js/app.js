@@ -4,6 +4,10 @@
 
   var App = {};
   var T = function (k, v) { return global.I18N.t(k, v); };
+  /* G(original, skin): copy built inline, worded for the GNOME skin. */
+  var G = function (a, b) { return global.I18N.g(a, b); };
+  var SEP = function (a) { return global.I18N.sep(a); };
+  var COLON = function (a) { return global.I18N.colon(a); };
   var U = global.U;
 
   /* ------------------------------------------------------------------ */
@@ -139,14 +143,51 @@
   /* ------------------------------------------------------------------ */
   /* Theme                                                               */
   /* ------------------------------------------------------------------ */
+  /* Interface style. Kept per device in localStorage ('sp.skin'), never in
+     the synced settings: a phone and a laptop paired to the same planner may
+     each want their own look. The default is the original S-Planner UI. */
+  var GN_ACCENTS = ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate'];
+  var GN_ACCENT_HEX = { blue: '#3584e4', teal: '#2190a4', green: '#3a944a', yellow: '#c88800', orange: '#ed5b00',
+    red: '#e62d42', pink: '#d56199', purple: '#9141ac', slate: '#6f8396' };
+  function skinPref() {
+    try { return localStorage.getItem('sp.skin') === 'gnome' ? 'gnome' : 'original'; } catch (e) { return 'original'; }
+  }
+  function gnAccentPref() {
+    var a = null;
+    try { a = localStorage.getItem('sp.gnaccent'); } catch (e) {}
+    return GN_ACCENTS.indexOf(a) >= 0 ? a : 'blue';
+  }
+  function applySkin() {
+    var root = document.documentElement;
+    if (skinPref() === 'gnome') {
+      root.setAttribute('data-skin', 'gnome');
+      var a = gnAccentPref();
+      if (a === 'blue') root.removeAttribute('data-gn-accent');
+      else root.setAttribute('data-gn-accent', a);
+      if (!document.getElementById('gnome-css')) {
+        var l = document.createElement('link');
+        l.id = 'gnome-css';
+        l.rel = 'stylesheet';
+        l.href = 'css/gnome.min.css?v=' + (global.APP_BUILD || '');
+        document.head.appendChild(l);
+      }
+    } else {
+      /* The stylesheet may stay: every rule in it is scoped to the attribute. */
+      root.removeAttribute('data-skin');
+      root.removeAttribute('data-gn-accent');
+    }
+  }
+  App.applySkin = applySkin;
+
   function applyTheme() {
+    applySkin();
     var s = global.Store.settings();
     var theme = s.theme;
     if (theme === 'auto') {
       theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     }
     document.documentElement.setAttribute('data-theme', theme);
-    try { localStorage.setItem('sp.theme', theme); } catch (e) {}
+    try { if (localStorage.getItem('sp.theme') !== theme) localStorage.setItem('sp.theme', theme); } catch (e) {}
     /* The colour engine derives every accent token from the user's own choice
        and writes the theme-color meta tag, so it must run after data-theme. */
     if (global.Theme) {
@@ -162,8 +203,62 @@
   }
 
   function applyUiMode() {
-    var s = global.Store.settings();
     document.body.setAttribute('data-ui', global.UI.isMobile() ? 'mobile' : 'desktop');
+    syncSidebarDrawer();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Off-canvas sidebar (<= 980px)                                       */
+  /* ------------------------------------------------------------------ */
+  /* Below 980px the stylesheet moves the sidebar off screen and only shows
+     it with .is-open. The topbar menu button toggles that class; Escape, a
+     tap outside, or choosing a destination closes it. While closed it is
+     inert so Tab does not walk through invisible links. */
+  function sidebarOffCanvas() {
+    return !!(window.matchMedia && window.matchMedia('(max-width: 980px)').matches);
+  }
+  function sidebarIsOpen() { return !!(els.sidebar && els.sidebar.classList.contains('is-open')); }
+  function syncSidebarDrawer() {
+    var sb = els.sidebar;
+    if (!sb) return;
+    var off = sidebarOffCanvas();
+    if (!off && sb.classList.contains('is-open')) sb.classList.remove('is-open');
+    var open = sb.classList.contains('is-open');
+    if (off && !open) { sb.setAttribute('inert', ''); sb.setAttribute('aria-hidden', 'true'); }
+    else { sb.removeAttribute('inert'); sb.removeAttribute('aria-hidden'); }
+    var btn = document.getElementById('sidebar-toggle');
+    if (btn) {
+      btn.style.display = off ? '' : 'none';
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+  }
+  function onSidebarOutside(e) {
+    var btn = document.getElementById('sidebar-toggle');
+    if (els.sidebar.contains(e.target) || (btn && btn.contains(e.target))) return;
+    closeSidebar(false);
+  }
+  function onSidebarKey(e) {
+    if (global.UI.isOpen && global.UI.isOpen()) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSidebar(true); }
+  }
+  function openSidebar() {
+    if (!els.sidebar) return;
+    els.sidebar.classList.add('is-open');
+    syncSidebarDrawer();
+    document.addEventListener('pointerdown', onSidebarOutside, true);
+    document.addEventListener('keydown', onSidebarKey, true);
+    var first = els.sidebar.querySelector('.navitem.is-active') || els.sidebar.querySelector('button');
+    if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} }
+  }
+  function closeSidebar(restoreFocus) {
+    document.removeEventListener('pointerdown', onSidebarOutside, true);
+    document.removeEventListener('keydown', onSidebarKey, true);
+    if (!els.sidebar || !els.sidebar.classList.contains('is-open')) return;
+    var hadFocus = els.sidebar.contains(document.activeElement);
+    els.sidebar.classList.remove('is-open');
+    syncSidebarDrawer();
+    var btn = document.getElementById('sidebar-toggle');
+    if ((restoreFocus || hadFocus) && btn && btn.style.display !== 'none') { try { btn.focus({ preventScroll: true }); } catch (e) {} }
   }
 
   /* ------------------------------------------------------------------ */
@@ -187,16 +282,32 @@
     buildTopbar();
     buildTabbar();
     state.lang = global.I18N.getLang();
+    state.skin = global.I18N.skin() ? 'gnome' : 'original';
 
     els.fab.addEventListener('click', function () { quickAdd(); });
 
+    /* A sync pull or another tab's write ('remote') must not rebuild the page
+       under an open form: the view would jump and the element focus returns
+       to on close would be replaced. Apply it once the last dialog closes. */
+    var remotePending = false;
+    var applyRemote = function () {
+      remotePending = false;
+      /* A remote settings row changes real UI state, not just stored JSON. */
+      global.I18N.setLang(global.Store.settings().lang || 'en');
+      applyTheme();
+      applyUiMode();
+      render();
+    };
+    global.UI.onDialogsClosed = function () {
+      if (remotePending) setTimeout(function () { if (remotePending && !global.UI.isOpen()) applyRemote(); }, 0);
+    };
     global.Store.on(function (evt) {
+      /* Any data change invalidates per-render lookups and the search index. */
+      if (global.Views && global.Views.memoClear) global.Views.memoClear();
+      searchIndexCache = null;
       if (evt && evt.type === 'remote') {
-        /* A remote settings row changes real UI state, not just stored JSON. */
-        global.I18N.setLang(global.Store.settings().lang || 'en');
-        applyTheme();
-        applyUiMode();
-        render();
+        if (global.UI.isOpen && global.UI.isOpen()) remotePending = true;
+        else applyRemote();
       } else if (evt && evt.type === 'reload') {
         render();
       } else if (evt && evt.type === 'settings') {
@@ -238,7 +349,19 @@
     /* Pairing: a ?pair=CODE link (used by the packaged .exe / .apk so they link
        with no typing at all), or — when this page is served by our own relay —
        an automatic detection so the two devices can be linked in one tap. */
-    global.SYNC.consumePairLink().then(function (paired) {
+    /* A link only pairs after the user agrees: it sends every local record
+       to the host it names (security #1, see sync.js consumePairLink). */
+    global.SYNC.consumePairLink({ confirm: function (info) {
+      info = info || {};
+      var msg = T('pair_link_body', { code: info.code || '', host: info.host || '' });
+      if (info.replacing) msg += ' ' + T('pair_link_replace', { current: info.currentCode || '' });
+      return global.UI.confirm({
+        title: T('pair_link_title'),
+        message: msg,
+        confirmText: T('pair_link_accept'),
+        danger: !!info.replacing
+      }).then(function (ok) { return ok === true; }, function () { return false; });
+    } }).then(function (paired) {
       if (paired) {
         global.UI.toast(T('sync_pair_ok'), 'ok');
         render();
@@ -251,9 +374,14 @@
       });
     }).catch(function () { /* stay local-only */ });
 
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+    /* Safari 13 and older only have the legacy addListener on a media query
+       list; addEventListener there threw and sent boot into safe mode. */
+    var darkMq = window.matchMedia('(prefers-color-scheme: dark)');
+    var onDarkChange = function () {
       if (global.Store.settings().theme === 'auto') applyTheme();
-    });
+    };
+    if (darkMq.addEventListener) darkMq.addEventListener('change', onDarkChange);
+    else if (darkMq.addListener) darkMq.addListener(onDarkChange);
     var lastMobileMode = global.UI.isMobile();
     var lastViewportW = window.innerWidth || 0;
     var foldSyncTimer = 0;
@@ -269,7 +397,7 @@
         lastMobileMode = nowMobile;
         lastViewportW = w;
         /* Close any stale off-canvas drawer or tabbar popover when folding/unfolding */
-        if (els.sidebar) els.sidebar.classList.remove('is-open');
+        closeSidebar(false);
         closeTabbarMore(false);
         buildTabbar();
         renderNav();
@@ -313,19 +441,31 @@
     /* Daily snapshot + a separate last-known-good copy. iPadOS can suspend a
        home-screen Web App without a beforeunload event, so pagehide, freeze and
        the hidden transition each synchronously preserve the live dataset. */
-    global.Store.snapshot('auto');
-    global.Store.checkpoint('launch', false);
+    /* A "rescued" boot is running on an empty stand-in because the stored
+       file could not be read. Snapshotting or checkpointing that stand-in
+       would push the good restore points and the safety copy out, so they
+       stay untouched until the user restores or starts over. */
+    var bootRescued = global.Store.dataHealth().status === 'rescued';
+    if (!bootRescued) {
+      global.Store.snapshot('auto');
+      global.Store.checkpoint('launch', false);
+    }
     function preserveForBackground(reason) {
       try {
         global.Store.flush();
-        global.Store.checkpoint(reason, true);
+        if (!bootRescued || global.Store.dataHealth().status !== 'rescued') global.Store.checkpoint(reason, true);
       } catch (e) { /* the existing snapshots remain untouched */ }
     }
     window.addEventListener('pagehide', function () { preserveForBackground('pagehide'); });
     document.addEventListener('freeze', function () { preserveForBackground('freeze'); });
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) preserveForBackground('background');
+      else refreshForClock(true);
     });
+    /* The app can sit open (or suspended) across midnight. Re-render when
+       the date changes, and keep the timetable's "now / in N min" card on
+       the minute. */
+    setInterval(function () { if (!document.hidden) refreshForClock(false); }, 60000);
     /* Ask the browser not to evict this origin's storage under pressure. This
        is only a request, never treated as a substitute for the extra copies. */
     try {
@@ -338,7 +478,7 @@
       setTimeout(function () {
         global.UI.toast(global.I18N.getLang() === 'zh'
           ? '已清理课表中重复的 ' + dupes + ' 节课（同一时间、同一周次只保留最新的一条）'
-          : 'Removed ' + dupes + ' exact duplicate timetable rows — same slot and week, kept the newest', 'ok');
+          : 'Removed ' + dupes + ' exact duplicate timetable rows' + G(' — same slot and week, kept the newest', '. The newest row in each slot was kept'), 'ok');
       }, 1600);
     }
     var rotationRecovered = global.Store.dataHealth().rotationRecovered || 0;
@@ -350,7 +490,14 @@
       }, 1900);
     }
 
+    /* Manifest shortcuts and bookmarks open #homework, #grades, … */
+    var bootRoute = parseRouteHash(global.location.hash);
+    if (bootRoute) applyRoute(bootRoute.view, bootRoute.arg);
+    if (els.sidebar) syncSidebarDrawer();
     render();
+    renderedDay = U.today();
+    initHistory();
+    stripUpdateQuery();
     if (typeof global.__hideBoot === 'function') global.__hideBoot();
     attachE67Footer();
     setTimeout(function () { celebrateUpdate(false); }, 900);
@@ -387,7 +534,6 @@
        2) On fast desktop/laptops, pre-mount the hidden Notes host right after
           warm-up so first click is <0.05s while keeping 0% idle GPU. */
     try {
-      var SHELL_CACHE_NAME = 'sp-v900-111-shell';
       var isDesktopFast = (navigator.hardwareConcurrency || 4) > 4 &&
         !(global.matchMedia && global.matchMedia('(pointer:coarse)').matches);
       var prewarmNotes = function () {
@@ -426,9 +572,10 @@
               { key: 'folio/galaxy-engine.js', rel: 'folio/galaxy-engine.js' + qs, kind: 'js' },
               { key: 'folio/andromeda-m31.bin', rel: 'folio/andromeda-m31.bin' + qs, kind: 'bin' }
             ];
-            var openCache = (global.caches && global.caches.open)
-              ? global.caches.open(SHELL_CACHE_NAME).catch(function () { return null; })
-              : Promise.resolve(null);
+            /* Plain fetches: the service worker stores them in its own
+               versioned bucket. The page used to write into a hard-coded
+               bucket name no worker owned (handoff-data #3). */
+            var openCache = Promise.resolve(null);
             warmPromise = openCache.then(function (cache) {
               return Promise.all(assets.map(function (item) {
                 var u = new URL(item.rel, global.location.href).href;
@@ -484,6 +631,12 @@
             if (offered) return;
             offered = true;
             Update.check().then(function (r) {
+              /* The server answered and is not ahead of this build: the
+                 waiting worker carries nothing newer (a same-build re-install,
+                 or only an older build is reachable). It takes over quietly
+                 at the next cold start; never offer an "update" to the build
+                 already running, and never a downgrade. */
+              if (r && r.ok && !r.behind) return;
               showUpdatePrompt(r && r.ok ? r : { latest: '', version: '' });
             }, function () {
               showUpdatePrompt({ latest: '', version: '' });
@@ -533,6 +686,37 @@
   function buildTopbar() {
     var tb = els.topbar;
     tb.innerHTML = '';
+
+    /* Opens the off-canvas sidebar below 980px (Finished, Help, pinned
+       tools). Hidden at wider sizes, where the sidebar is always visible. */
+    var menuBtn = document.createElement('button');
+    menuBtn.type = 'button';
+    menuBtn.id = 'sidebar-toggle';
+    menuBtn.className = 'iconbtn topbar__menu';
+    menuBtn.title = T('nav_menu');
+    menuBtn.setAttribute('aria-label', T('nav_menu'));
+    menuBtn.setAttribute('aria-controls', 'sidebar');
+    menuBtn.setAttribute('aria-expanded', sidebarIsOpen() ? 'true' : 'false');
+    menuBtn.style.display = sidebarOffCanvas() ? '' : 'none';
+    menuBtn.appendChild(global.UI.icon('more', 18));
+    menuBtn.addEventListener('click', function () {
+      if (sidebarIsOpen()) closeSidebar(true); else openSidebar();
+    });
+    tb.appendChild(menuBtn);
+
+    /* GNOME skin: the add action lives in the header bar, not in a floating
+       button. Notes and Homework have their own add buttons. */
+    if (global.I18N.skin()) {
+      var newBtn = document.createElement('button');
+      newBtn.type = 'button';
+      newBtn.className = 'iconbtn topbar__new';
+      newBtn.title = T('homework_new');
+      newBtn.setAttribute('aria-label', T('homework_new'));
+      newBtn.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" style="fill:currentColor"><path d="M7 2v5H2v2h5v5h2V9h5V7H9V2z"/></svg>';
+      newBtn.style.display = (state.view === 'folio' || state.view === 'homework') ? 'none' : '';
+      newBtn.addEventListener('click', function () { quickAdd(); });
+      tb.appendChild(newBtn);
+    }
 
     var titleWrap = document.createElement('div');
     titleWrap.className = 'topbar__titles';
@@ -609,8 +793,8 @@
       var order = ['light', 'dark', 'auto'];
       var cur = global.Store.settings().theme;
       var next = order[(order.indexOf(cur) + 1) % 3];
+      /* setSettings emits 'settings', whose listener already runs applyTheme. */
       global.Store.setSettings({ theme: next });
-      applyTheme();
       themeBtn.innerHTML = '';
       themeBtn.appendChild(global.UI.icon(next === 'dark' ? 'moon' : 'sun', 18));
       global.UI.toast(T('set_theme') + ': ' + T('set_theme_' + next), 'ok');
@@ -836,8 +1020,8 @@
   /* ------------------------------------------------------------------ */
   /* Routing                                                             */
   /* ------------------------------------------------------------------ */
-  App.go = function (view, arg) {
-    var previousView = state.view, previousTool = state.toolId;
+  var SETTINGS_TABS = ['general', 'appearance', 'data', 'grades', 'about'];
+  function applyRoute(view, arg) {
     /* One notes product, not two editors. Old bookmarks for the retired Class
        notes tool land in Folio, whose planner bridge already carries the same
        records forward as pn_<id>. No note data is removed. */
@@ -848,14 +1032,160 @@
     } else {
       state.view = view;
     }
-    var routeChanged = state.view !== previousView || state.toolId !== previousTool;
-    if (view === 'settings' && ['general', 'appearance', 'data', 'grades', 'about'].indexOf(arg) >= 0) state.settingsTab = arg;
-    if (global.UI.dismissReminders) global.UI.dismissReminders();
+    if (view === 'settings' && SETTINGS_TABS.indexOf(arg) >= 0) state.settingsTab = arg;
     if (view === 'calendar') state.calCursor = state.calCursor || U.today();
+  }
+
+  function goTo(view, arg, how) {
+    var previousView = state.view, previousTool = state.toolId;
+    applyRoute(view, arg);
+    var routeChanged = state.view !== previousView || state.toolId !== previousTool;
+    if (global.UI.dismissReminders) global.UI.dismissReminders();
+    closeSidebar(false);
     render();
     attachE67Footer();
+    syncHistory(how || 'push');
     if (routeChanged) window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }
+
+  App.go = function (view, arg) { goTo(view, arg, 'push'); };
+
+  /* ------------------------------------------------------------------ */
+  /* URL hash + back button                                              */
+  /* ------------------------------------------------------------------ */
+  /* #calendar, #homework, #finished, #grades, #tools, #notes, #timetable,
+     #settings[/tab], #help, #changelog, #tool/<id>. Each navigation pushes a
+     history entry, so the Android back gesture steps back through views
+     instead of leaving the app. An open dialog pushes one "guard" entry, so
+     back closes the top dialog first. */
+  var HASH_VIEWS = {
+    calendar: 'calendar', homework: 'homework', finished: 'finished', grades: 'grades',
+    tools: 'tools', notes: 'folio', folio: 'folio', timetable: 'timetable',
+    settings: 'settings', help: 'help', changelog: 'changelog'
   };
+  var onGuard = false;
+  function routeArg() {
+    if (state.view === 'tool') return state.toolId;
+    if (state.view === 'settings') return state.settingsTab;
+    return '';
+  }
+  function routeHash() {
+    if (state.view === 'folio') return '#notes';
+    if (state.view === 'tool') return '#tool/' + encodeURIComponent(state.toolId || '');
+    if (state.view === 'settings' && state.settingsTab && state.settingsTab !== 'general') return '#settings/' + state.settingsTab;
+    return '#' + state.view;
+  }
+  function parseRouteHash(hash) {
+    var h = String(hash || '').replace(/^#\/?/, '');
+    if (!h) return null;
+    try { h = decodeURIComponent(h); } catch (e) {}
+    var parts = h.split('/');
+    var head = parts[0].toLowerCase();
+    if (head === 'tool') {
+      var id = parts[1] || '';
+      if (id && global.Tools && global.Tools.byId && global.Tools.byId(id)) return { view: 'tool', arg: id };
+      if (id === 'notes') return { view: 'folio', arg: '' };
+      return null;
+    }
+    if (!Object.prototype.hasOwnProperty.call(HASH_VIEWS, head)) return null;
+    return { view: HASH_VIEWS[head], arg: parts[1] || '' };
+  }
+  function historyState(guard) {
+    var st = { sp: 1, view: state.view, arg: routeArg() };
+    if (guard) st.guard = true;
+    return st;
+  }
+  function syncHistory(how) {
+    if (!global.history || !global.history.pushState || how === 'none') return;
+    try {
+      var hash = routeHash();
+      var cur = global.history.state;
+      var same = cur && cur.sp && cur.view === state.view && (cur.arg || '') === (routeArg() || '') && global.location.hash === hash;
+      if (same && !cur.guard) return;
+      /* A guard left behind by a dialog that was closed with its own button
+         is reused for the next view rather than left as a dead back step. */
+      if (how === 'replace' || (cur && cur.guard)) global.history.replaceState(historyState(false), '', hash);
+      else global.history.pushState(historyState(false), '', hash);
+      onGuard = false;
+    } catch (e) { /* file:// or a sandboxed WebView */ }
+  }
+  function pushDialogGuard() {
+    if (!global.history || !global.history.pushState) return;
+    try {
+      var cur = global.history.state;
+      if (cur && cur.guard) { onGuard = true; return; }
+      global.history.pushState(historyState(true), '', global.location.href);
+      onGuard = true;
+    } catch (e) {}
+  }
+  function initHistory() {
+    if (!global.history || !global.history.replaceState) return;
+    try { global.history.replaceState(historyState(false), '', routeHash()); } catch (e) {}
+    global.UI.onDialogOpen = pushDialogGuard;
+    window.addEventListener('popstate', function (e) {
+      var wasGuard = onGuard;
+      onGuard = false;
+      if (global.UI.isOpen && global.UI.isOpen()) {
+        global.UI.closeTop();
+        if (global.UI.isOpen()) pushDialogGuard();
+        return;
+      }
+      if (sidebarIsOpen()) {
+        /* Back with the drawer open only closes the drawer: put the view's entry back */
+        closeSidebar(false);
+        try { global.history.pushState(historyState(false), '', routeHash()); } catch (err) {}
+        return;
+      }
+      var st = e.state;
+      var r = st && st.sp ? { view: st.view, arg: st.arg } : parseRouteHash(global.location.hash);
+      if (!r) return;
+      if (st && st.guard) onGuard = true;
+      var sameView = r.view === state.view && (r.view !== 'tool' || r.arg === state.toolId);
+      if (sameView && wasGuard && !(st && st.guard)) {
+        /* Back from a guard whose dialog was already closed: that step did
+           nothing visible, so take the step the user asked for. */
+        try { global.history.back(); } catch (err) {}
+        return;
+      }
+      if (sameView && (r.view !== 'settings' || !r.arg || r.arg === state.settingsTab)) return;
+      goTo(r.view, r.arg, 'none');
+    });
+  }
+  /* Update.install reloads with ?u=<time> to bypass caches. Left in the
+     address bar, every later home-screen relaunch took the uncached update
+     path again. Drop it once this build has booted. */
+  function stripUpdateQuery() {
+    try {
+      var here = new URL(global.location.href);
+      if (!here.searchParams.has('u')) return;
+      here.searchParams.delete('u');
+      global.history.replaceState(global.history.state, '', here.pathname + here.search + here.hash);
+    } catch (e) {}
+  }
+
+  /* Re-render after the date rolls over (resume next morning) and keep the
+     timetable "now" card current. Never while the user is typing in the
+     view or while Notes is open. */
+  var renderedDay = '';
+  function refreshForClock(resumed) {
+    var now = U.today();
+    var rolled = renderedDay && now !== renderedDay;
+    if (rolled) {
+      if (state.selectedDay === renderedDay) state.selectedDay = now;
+      if (state.calCursor === renderedDay) state.calCursor = now;
+      if (state.ttDay === renderedDay) state.ttDay = null;
+    }
+    var wanted = rolled || state.view === 'timetable' || (resumed && Date.now() - state.lastRendered > 60000);
+    if (!wanted || state.view === 'folio') return;
+    var a = document.activeElement;
+    if (global.UI.isOpen && global.UI.isOpen()) return;
+    if (a && els.main && els.main.contains(a) && (!rolled || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName || ''))) return;
+    if (document.getElementById('cal-add-menu')) return;
+    renderedDay = now;
+    render();
+    attachE67Footer();
+    if (rolled) setTimeout(reminderCheck, 400);
+  }
 
   /* The 67 trigger lives at the very bottom of Calendar and Settings — a
      quiet little chip, easy to find if you know, invisible if you don't. */
@@ -907,7 +1237,7 @@
         var ttPrev = global.Views && global.Views.ttNextWeekPreview ? global.Views.ttNextWeekPreview(ttSel, ttToday) : null;
         if (ttPrev && ttPrev.active) {
           var nw = global.Store.weekFor(ttPrev.viewedDay);
-          return T('tt_mon_next_week') + (nw === 'A' || nw === 'B' ? ' \u00b7 ' + T(nw === 'A' ? 'week_a_full' : 'week_b_full') : '');
+          return T('tt_mon_next_week') + (nw === 'A' || nw === 'B' ? SEP(' \u00b7 ') + T(nw === 'A' ? 'week_a_full' : 'week_b_full') : '');
         }
         return T('tt_sub');
       }
@@ -992,10 +1322,22 @@
   }
 
   function render() {
+    /* The calendar "+ Add" menu sits on <body>; close it through its own
+       closer before the view under it is replaced. */
+    if (global.Views && global.Views.closeCalAddMenu) global.Views.closeCalAddMenu();
+    var memo = global.Views && global.Views.memoStart;
+    if (memo) global.Views.memoStart();
+    try { renderView(); }
+    finally { if (memo) global.Views.memoEnd(); }
+  }
+
+  function renderView() {
     var lang = global.Store.settings().lang || 'en';
-    if (lang !== state.lang) {
+    var skin = global.I18N.skin() ? 'gnome' : 'original';
+    if (lang !== state.lang || skin !== state.skin) {
       global.I18N.setLang(lang);
       state.lang = lang;
+      state.skin = skin;
       buildSidebar();
       buildTopbar();
       buildTabbar();
@@ -1009,6 +1351,9 @@
 
     /* The quick-add button is the planner's; the notes view must not show it. */
     document.body.setAttribute('data-view', state.view);
+
+    var newTopBtn = document.querySelector('.topbar__new');
+    if (newTopBtn) newTopBtn.style.display = (state.view === 'folio' || state.view === 'homework') ? 'none' : '';
 
     var noteAddBtn = document.querySelector('.topbar__noteadd');
     if (noteAddBtn) {
@@ -1186,7 +1531,7 @@
     if (state.view !== 'calendar') {
       var pt = document.createElement('div');
       pt.className = 'print-title';
-      pt.textContent = T('app_name') + ' — ' + viewTitle();
+      pt.textContent = T('app_name') + COLON(' — ') + viewTitle();
       els.main.insertBefore(pt, els.main.firstChild);
     }
 
@@ -1213,7 +1558,7 @@
     pin.type = 'button';
     pin.className = 'btn btn--sm';
     var rec = global.Store.toolState(t.id);
-    pin.textContent = (rec && rec.fav) ? '\u2605 ' + (global.I18N.getLang() === 'zh' ? '已置顶' : 'Pinned') : '\u2606 ' + (global.I18N.getLang() === 'zh' ? '置顶' : 'Pin');
+    pin.textContent = (rec && rec.fav) ? G('\u2605 ', '') + (global.I18N.getLang() === 'zh' ? '已置顶' : 'Pinned') : G('\u2606 ', '') + (global.I18N.getLang() === 'zh' ? '置顶' : 'Pin');
     pin.addEventListener('click', function () {
       global.Store.setToolFlag(t.id, 'fav', !(rec && rec.fav));
       render();
@@ -1251,14 +1596,15 @@
       t.appendChild(global.Views.el('div', 'tile__value', String(p[2])));
       tiles.appendChild(t);
     });
-    b.appendChild(tiles);
+    /* GNOME skin: no stat tiles (L7). The banner below still says what is on now. */
+    if (!global.I18N.skin()) b.appendChild(tiles);
 
     var cur = global.Store.currentPeriod();
     var nxt = global.Store.nextPeriod();
     var banner = document.createElement('div');
     banner.className = 'banner';
     banner.style.marginTop = '12px';
-    if (cur) banner.textContent = T('cal_now') + ': ' + (global.Store.subjectName(cur.subjectId) || T('cal_free')) + (cur.end ? ' — ' + T('until') + ' ' + cur.end : '');
+    if (cur) banner.textContent = T('cal_now') + ': ' + (global.Store.subjectName(cur.subjectId) || T('cal_free')) + (cur.end ? SEP(' — ') + T('until') + ' ' + cur.end : '');
     else if (nxt) banner.textContent = T('cal_lesson') + ' ' + (nxt.start || '') + ': ' + (global.Store.subjectName(nxt.subjectId) || '');
     else {
       var railPreview = global.Views.ttNextWeekPreview ? global.Views.ttNextWeekPreview(today, today) : null;
@@ -1267,8 +1613,8 @@
         : null;
       if (nextMonFirst) {
         var nextMonW = global.Store.weekFor(railPreview.viewedDay);
-        var weekTag = (nextMonW === 'A' || nextMonW === 'B') ? ' · ' + T(nextMonW === 'A' ? 'week_a_full' : 'week_b_full') : '';
-        banner.textContent = T('tt_mon_next_week') + weekTag + ' — ' + (nextMonFirst.start ? nextMonFirst.start + ' ' : '') + global.Store.subjectName(nextMonFirst.subjectId);
+        var weekTag = (nextMonW === 'A' || nextMonW === 'B') ? SEP(' · ') + T(nextMonW === 'A' ? 'week_a_full' : 'week_b_full') : '';
+        banner.textContent = T('tt_mon_next_week') + weekTag + COLON(' — ') + (nextMonFirst.start ? nextMonFirst.start + ' ' : '') + global.Store.subjectName(nextMonFirst.subjectId);
       } else {
         banner.textContent = T('cal_free');
       }
@@ -1304,10 +1650,15 @@
     }
 
     /* upcoming events */
-    var upcoming = [];
+    var upcoming = [], listedSpan = {};
     for (var i = 0; i < 21 && upcoming.length < 5; i++) {
       var key = U.addDays(today, i);
       global.Store.eventsFor(key).forEach(function (e) {
+        /* A multi-day (non-repeating) event matches every day it spans;
+           list it once, not once per day. */
+        var span = (!e.repeat || e.repeat === 'none') && e.endDate;
+        if (span && listedSpan[e.id]) return;
+        if (span) listedSpan[e.id] = true;
         if (upcoming.length < 5) upcoming.push({ day: key, ev: e });
       });
     }
@@ -1334,6 +1685,7 @@
         m.appendChild(meta);
         r.appendChild(m);
         r.addEventListener('click', function () { global.Forms.event(u.ev); });
+        if (global.Views.pressable) global.Views.pressable(r, u.ev.title);
         list.appendChild(r);
       });
       eb.appendChild(list);
@@ -1395,7 +1747,8 @@
     var meta = global.Views.el('div', 'subjrow__meta', T('grades_counted', { n: all.length }));
     info.appendChild(meta);
     ringRow.appendChild(info);
-    b.appendChild(ringRow);
+    /* GNOME skin: no progress ring stat; the category rows below carry the counts. */
+    if (!global.I18N.skin()) b.appendChild(ringRow);
 
     var byCat = {};
     all.forEach(function (h) {
@@ -1501,17 +1854,25 @@
     if (!title && !clean.length) return;
     list.push({ kind: kind, id: id, title: title || clean[0] || '', meta: meta || '', fields: clean, run: run });
   }
+  /* Built once and reused until the store changes (the Store.on listener
+     clears it), instead of re-normalising every record on each keystroke. */
+  var searchIndexCache = null;
   function searchIndex() {
+    if (!searchIndexCache) searchIndexCache = buildSearchIndex();
+    return searchIndexCache;
+  }
+  function buildSearchIndex() {
     var out = [], S = global.Store;
     S.all('homework').forEach(function (h) {
-      var subs = (h.subtasks || []).map(function (x) { return x && x.title; }).filter(Boolean);
+      /* Subtasks store their text in `text` (older imports used `title`). */
+      var subs = (h.subtasks || []).map(function (x) { return x && (x.text || x.title); }).filter(Boolean);
       searchAdd(out, 'task', h.id, h.title,
-        global.Forms.catLabel(h.category) + (h.dueDate ? ' · ' + h.dueDate : ''),
+        global.Forms.catLabel(h.category) + (h.dueDate ? SEP(' · ') + h.dueDate : ''),
         [h.title, h.desc, h.notes, (h.tags || []).join(' '), (h.labels || []).join(' '), subs, h.status],
         function () { global.Forms.homework(h); });
     });
     S.all('events').forEach(function (e) {
-      searchAdd(out, 'event', e.id, e.title, T('ev_' + (e.type || 'event')) + ' · ' + (e.date || ''),
+      searchAdd(out, 'event', e.id, e.title, T('ev_' + (e.type || 'event')) + SEP(' · ') + (e.date || ''),
         [e.title, e.note, e.location, e.date, e.type],
         function () { global.Forms.event(e); });
     });
@@ -1527,7 +1888,7 @@
         function () { App.go('tool', 'vocab'); });
     });
     S.all('subjects').forEach(function (s) {
-      searchAdd(out, 'subject', s.id, S.subjectName(s.id), T('subject') + (s.teacher ? ' · ' + s.teacher : ''),
+      searchAdd(out, 'subject', s.id, S.subjectName(s.id), T('subject') + (s.teacher ? SEP(' · ') + s.teacher : ''),
         [s.name, s.nameZh, s.teacher, s.room, s.code],
         function () { global.Forms.subject(s); });
     });
@@ -1536,7 +1897,7 @@
     S.all('timetable').forEach(function (l) {
       var subj = S.subjectName(l.subjectId), p = periods[l.periodId] || {};
       var time = (l.start || p.start || '') + (l.end || p.end ? '–' + (l.end || p.end) : '');
-      searchAdd(out, 'timetable', l.id, subj, time + (l.room ? ' · ' + l.room : ''),
+      searchAdd(out, 'timetable', l.id, subj, time + (l.room ? SEP(' · ') + l.room : ''),
         [subj, l.room, l.teacher, l.note, p.index, time],
         function () { App.go('timetable'); });
     });
@@ -1549,8 +1910,9 @@
     return out;
   }
   function searchScore(item, words, raw) {
-    var title = searchText(item.title);
-    var all = searchText(item.fields.join(' '));
+    if (item._norm === undefined) item._norm = [searchText(item.title), searchText(item.fields.join(' '))];
+    var title = item._norm[0];
+    var all = item._norm[1];
     for (var i = 0; i < words.length; i++) if (all.indexOf(words[i]) < 0) return -1;
     var score = 0;
     if (title === raw) score += 100;
@@ -1724,7 +2086,14 @@
   function quickAdd() {
     var form = document.createElement('div');
     form.className = 'formgrid';
-    var f = global.UI.field({ label: T('quick_add'), name: 'title', autofocus: true, placeholder: T('quick_add_hint'), wide: true });
+    var f = global.UI.field({ label: G(T('quick_add'), ''), name: 'title', autofocus: true, placeholder: T('quick_add_hint'), wide: true });
+    /* GNOME skin: the dialog title already says what the field is for. */
+    if (global.I18N.skin()) {
+      var fl = f.querySelector('.field__label');
+      if (fl) fl.parentNode.removeChild(fl);
+      var fi = f.querySelector('input');
+      if (fi) fi.setAttribute('aria-label', T('title'));
+    }
     form.appendChild(f);
     var opts = document.createElement('div');
     opts.className = 'chips';
@@ -1732,13 +2101,22 @@
     cats.className = 'chips';
     var chosenCat = 'homework';
     var chosenDue = U.today();
-    global.Forms.CATS.forEach(function (c) {
-      var ch = global.UI.chip(global.Forms.catLabel(c), { kind: c === 'homework' ? 'accent' : 'outline' });
-      ch.addEventListener('click', function () {
-        chosenCat = c;
-        Array.prototype.forEach.call(cats.children, function (x) { x.className = 'chip chip--outline'; });
-        ch.className = 'chip chip--accent';
+    /* Both chip rows show the current choice and are keyboard-reachable
+       (UI.chip with onClick gives them tabindex, role and Enter/Space). */
+    function pick(row, chosen) {
+      Array.prototype.forEach.call(row.children, function (x) {
+        var on = x === chosen;
+        x.classList.toggle('chip--accent', on);
+        x.classList.toggle('chip--outline', !on);
+        x.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
+    }
+    global.Forms.CATS.forEach(function (c) {
+      var ch = global.UI.chip(global.Forms.catLabel(c), {
+        kind: c === 'homework' ? 'accent' : 'outline',
+        onClick: function () { chosenCat = c; pick(cats, ch); }
+      });
+      ch.setAttribute('aria-pressed', c === 'homework' ? 'true' : 'false');
       cats.appendChild(ch);
     });
     opts.appendChild(cats);
@@ -1747,10 +2125,12 @@
     var dueRow = document.createElement('div');
     dueRow.className = 'chips';
     [['today', 0], ['tomorrow', 1], ['+3', 3], ['+7', 7]].forEach(function (p) {
-      dueRow.appendChild(global.UI.chip(p[0] === 'today' ? T('today') : p[0] === 'tomorrow' ? T('tomorrow') : p[0], {
+      var dc = global.UI.chip(p[0] === 'today' ? T('today') : p[0] === 'tomorrow' ? T('tomorrow') : G(p[0], T('gn_in_days', { n: p[1] })), {
         kind: p[1] === 0 ? 'accent' : 'outline',
-        onClick: function () { chosenDue = U.addDays(U.today(), p[1]); }
-      }));
+        onClick: function () { chosenDue = U.addDays(U.today(), p[1]); pick(dueRow, dc); }
+      });
+      dc.setAttribute('aria-pressed', p[1] === 0 ? 'true' : 'false');
+      dueRow.appendChild(dc);
     });
     form.appendChild(dueRow);
 
@@ -1764,7 +2144,7 @@
         subtasks: [], status: 'todo', createdAt: new Date().toISOString()
       });
       render();
-      global.UI.toast(T('toast_added'), 'ok');
+      global.UI.toast(G(T('toast_added'), T('gn_added', { title: v.title.trim() })), 'ok');
       return true;
     };
 
@@ -1774,6 +2154,8 @@
       onMount: function (panel) {
         var inp = panel.querySelector('input');
         if (inp) inp.addEventListener('keydown', function (e) {
+          /* The Enter that commits an IME candidate is not a submit. */
+          if (e.isComposing || e.keyCode === 229) return;
           if (e.key === 'Enter') {
             e.preventDefault();
             var btns = panel.querySelectorAll('.dlg__actions .btn');
@@ -1799,14 +2181,15 @@
        meant a task due TOMORROW was announced as due today — the toast said
        "2 due today" while both were due tomorrow. Each bucket now carries its
        own label, and both are shown at once. */
-    var dueToday = [], dueTomorrow = [];
+    var dueToday = [], dueTomorrow = [], dueSoon = [];
     global.Store.all('homework').forEach(function (h) {
       if (h.status === 'done' || !h.dueDate) return;
       var n = U.diffDays(today, h.dueDate);
       if (n === 0) dueToday.push(h);
       else if (n === 1) dueTomorrow.push(h);
-      /* n >= 2 stays out of the nudge: it is inside the lead window but
-         calling it "today" or "tomorrow" would be a lie. */
+      /* Further out, but inside the "remind me N days ahead" window: its own
+         bucket and label, never called "today" or "tomorrow". */
+      else if (n >= 2 && n <= lead) dueSoon.push(h);
     });
     var overdue = global.Store.all('homework').filter(function (h) {
       return h.status !== 'done' && h.dueDate && h.dueDate < today;
@@ -1817,14 +2200,15 @@
         label: T('nav_homework'),
         onClick: function () { state.hwFilter.status = 'open'; App.go('homework'); }
       });
-    } else if (dueToday.length || dueTomorrow.length) {
+    } else if (dueToday.length || dueTomorrow.length || dueSoon.length) {
       /* Use the i18n plural keys rather than gluing a number onto a noun:
          "1 task due today" vs "2 due today" has to be chosen by the dictionary,
          and Chinese needs its own word order ("今天 1 项"). */
       var parts = [];
       if (dueToday.length) parts.push(T('banner_due_today', { n: dueToday.length }));
       if (dueTomorrow.length) parts.push(T('banner_due_tomorrow', { n: dueTomorrow.length }));
-      global.UI.toast(parts.join(' · '), 'ok', {
+      if (dueSoon.length) parts.push(T('banner_due_soon', { n: dueSoon.length, d: lead }));
+      global.UI.toast(parts.join(SEP(' · ')), 'ok', {
         reminder: true,
         label: T('nav_homework'),
         onClick: function () { App.go('homework'); }
@@ -1866,6 +2250,11 @@
     /* Text entry and IME composition always belong to the field, never to page
        navigation. Calculator keys are input too, not homework/grade shortcuts. */
     if (e.isComposing || e.keyCode === 229) return;
+    /* While a dialog is open, page shortcuts are off: N stacked a second
+       Quick add, digits navigated the page behind the modal, and Escape
+       closed every dialog instead of the top one (each dialog handles its
+       own Escape). */
+    if (global.UI.isOpen && global.UI.isOpen()) return;
     var typing = shortcutTypingTarget(e);
     if (typing) {
       if (e.key === 'Escape' && e.target === typing && typing.blur) typing.blur();
@@ -1878,7 +2267,6 @@
     if (e.key === 'n' || e.key === 'N') { e.preventDefault(); quickAdd(); }
     else if (e.key === 't' || e.key === 'T') { e.preventDefault(); state.calCursor = U.today(); state.selectedDay = U.today(); App.go('calendar'); }
     else if (e.key === '/') { e.preventDefault(); if (global.UI.isMobile()) openSearch(''); else { var s2 = document.getElementById('global-search'); if (s2) s2.focus(); } }
-    else if (e.key === 'Escape') { global.UI.closeAll(); }
     else if (e.key === '1') App.go('calendar');
     else if (e.key === '2') App.go('homework');
     else if (e.key === '3') App.go('finished');
@@ -1986,7 +2374,9 @@
       global.Store.setSettings({ displayName: nameInput.value.trim().slice(0, 32) });
       global.UI.toast(T('profile_name_saved'), 'ok');
     });
-    nameRow.appendChild(nameInput); b.appendChild(nameRow);
+    /* The greeting the name feeds is not part of the GNOME skin. */
+    nameRow.appendChild(nameInput);
+    if (!global.I18N.skin()) b.appendChild(nameRow);
 
     var langRow = document.createElement('div');
     langRow.className = 'switchrow';
@@ -2039,7 +2429,7 @@
       render();
     }));
 
-    b.appendChild(switchRow(T('set_week_start') + ': ' + T('mon'), '', s.weekStartMonday, function (v) {
+    b.appendChild(switchRow(G(T('set_week_start') + ': ' + T('mon'), T('set_week_start')), '', s.weekStartMonday, function (v) {
       global.Store.setSettings({ weekStartMonday: v });
       render();
     }));
@@ -2053,7 +2443,7 @@
     estRow.className = 'switchrow';
     var etx = document.createElement('div');
     etx.className = 'switchrow__text';
-    etx.appendChild(global.Views.el('div', 'switchrow__title', T('hw_est') + ' — ' + T('average')));
+    etx.appendChild(global.Views.el('div', 'switchrow__title', G(T('hw_est') + ' — ' + T('average'), T('gn_avg_estimate'))));
     estRow.appendChild(etx);
     var estIn = document.createElement('input');
     estIn.type = 'number';
@@ -2578,7 +2968,7 @@
       var sList = global.Views.el('div', 'glassstudio__savedlist');
       savedLooks.forEach(function (rec) {
         var pill = global.Views.el('div', 'glassstudio__savedpill');
-        var applyB = global.Views.el('button', 'glassstudio__savedapply', rec.name + ' · ' + rec.blur + 'px/' + rec.opacity + '%');
+        var applyB = global.Views.el('button', 'glassstudio__savedapply', rec.name + SEP(' · ') + rec.blur + 'px/' + rec.opacity + '%');
         applyB.type = 'button';
         applyB.addEventListener('click', function () {
           var patch = Object.assign({}, rec); delete patch.id; delete patch.name;
@@ -2709,7 +3099,7 @@
 
     var thumb = document.createElement('div');
     thumb.className = 'diyrow__thumb' + (mod ? ' diyrow__thumb--' + mod : '');
-    if (rec.src) thumb.style.backgroundImage = 'url("' + rec.src + '")';
+    if (global.Theme.safeArtSrc(rec.src)) thumb.style.backgroundImage = 'url("' + rec.src + '")';
     else if (activeId !== 'none') thumb.style.backgroundImage = global.Theme.artCss(activeId, slot);
     else thumb.appendChild(global.UI.icon('star', 18));
     row.appendChild(thumb);
@@ -2798,8 +3188,15 @@
       range.value = String(Math.round((typeof rec.dim === 'number' ? rec.dim : 0.55) * 100));
       range.setAttribute('aria-label', T('diy_strength'));
       var val = global.Views.el('span', 'diyrow__val', range.value + '%');
+      /* Repaint the layer while dragging; save (a full write and a synced
+         settings record) once, when the slider is released. */
       range.addEventListener('input', function () {
         val.textContent = range.value + '%';
+        var art = Object.assign({}, global.Store.settings().art || {});
+        art[slot] = Object.assign({}, art[slot] || {}, { dim: Number(range.value) / 100 });
+        global.Theme.art({ art: art });
+      });
+      range.addEventListener('change', function () {
         global.Theme.setArt(slot, { dim: Number(range.value) / 100 });
       });
       srow.appendChild(global.Views.el('span', 'diyrow__hint', T('diy_strength')));
@@ -2862,7 +3259,9 @@
     var size = document.createElement('input'); size.type = 'range'; size.min = '28'; size.max = '48'; size.step = '1'; size.value = String(st.greetingSize || 38);
     size.setAttribute('aria-label', T('greeting_size'));
     var sizeValue = global.Views.el('output', 'glassfine__value', size.value + 'px');
-    size.addEventListener('input', function () { sizeValue.textContent = size.value + 'px'; global.Store.setSettings({ greetingSize: Number(size.value) }); applyPreview(); });
+    /* Preview while dragging; write the setting (a full save) once on release. */
+    size.addEventListener('input', function () { sizeValue.textContent = size.value + 'px'; previewText.style.setProperty('--greeting-size-px', size.value + 'px'); });
+    size.addEventListener('change', function () { global.Store.setSettings({ greetingSize: Number(size.value) }); applyPreview(); });
     sizeLabel.appendChild(sizeName); sizeLabel.appendChild(size); sizeLabel.appendChild(sizeValue); b.appendChild(sizeLabel);
 
     var alignLabel = global.Views.el('div', 'field__label', T('greeting_align')); b.appendChild(alignLabel);
@@ -2883,7 +3282,13 @@
     area.value = (custom.length ? custom : defaults).join('\n');
     area.setAttribute('aria-label', T('greeting_phrases'));
     function lines() { return area.value.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 30); }
-    function saveLines() { global.Store.setSettings({ greetingPhrases: lines().map(function (s) { return s.slice(0, 160); }) }); }
+    /* The built-in phrases are stored as "none" ([]), so they keep following
+       the language; saving their text would freeze them in this language. */
+    function saveLines() {
+      var next = lines().map(function (s) { return s.slice(0, 160); });
+      if (next.join('\n') === defaults.join('\n')) next = [];
+      global.Store.setSettings({ greetingPhrases: next });
+    }
     area.addEventListener('change', saveLines);
     b.appendChild(area);
 
@@ -2900,7 +3305,7 @@
     var actions = document.createElement('div'); actions.className = 'artrow';
     var again = document.createElement('button'); again.type = 'button'; again.className = 'btn btn--sm'; again.textContent = T('greeting_shuffle'); again.addEventListener('click', shuffle);
     var reset = document.createElement('button'); reset.type = 'button'; reset.className = 'btn btn--sm'; reset.textContent = T('greeting_reset');
-    reset.addEventListener('click', function () { area.value = defaults.join('\n'); saveLines(); shuffle(); });
+    reset.addEventListener('click', function () { area.value = defaults.join('\n'); global.Store.setSettings({ greetingPhrases: [] }); shuffle(); });
     actions.appendChild(again); actions.appendChild(reset); b.appendChild(actions);
     c.appendChild(b); return c;
   }
@@ -2934,12 +3339,79 @@
     themeRow.appendChild(seg);
     b.appendChild(themeRow);
 
+    /* Interface style, per device. */
+    var skinRow = document.createElement('div');
+    skinRow.className = 'switchrow';
+    var skx = document.createElement('div');
+    skx.className = 'switchrow__text';
+    skx.appendChild(global.Views.el('div', 'switchrow__title', T('gn_skin')));
+    skinRow.appendChild(skx);
+    var skseg = document.createElement('div');
+    skseg.className = 'btn-group';
+    var curSkinPref = skinPref();
+    [['original', 'gn_skin_original'], ['gnome', 'gn_skin_gnome']].forEach(function (o) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = T(o[1]);
+      if (curSkinPref === o[0]) btn.classList.add('is-active');
+      btn.addEventListener('click', function () {
+        try {
+          if (o[0] === 'gnome') localStorage.setItem('sp.skin', 'gnome');
+          else localStorage.removeItem('sp.skin');
+        } catch (e) {}
+        applyTheme();
+        render();
+      });
+      skseg.appendChild(btn);
+    });
+    skinRow.appendChild(skseg);
+    b.appendChild(skinRow);
+
+    if (global.I18N.skin()) {
+      var acRow = document.createElement('div');
+      acRow.className = 'switchrow';
+      var acx = document.createElement('div');
+      acx.className = 'switchrow__text';
+      acx.appendChild(global.Views.el('div', 'switchrow__title', T('gn_accent')));
+      acRow.appendChild(acx);
+      var acPick = document.createElement('div');
+      acPick.className = 'gn-accents';
+      acPick.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;padding:4px';
+      acPick.setAttribute('role', 'radiogroup');
+      acPick.setAttribute('aria-label', T('gn_accent'));
+      var curAccent = gnAccentPref();
+      GN_ACCENTS.forEach(function (a) {
+        var ab = document.createElement('button');
+        ab.type = 'button';
+        ab.className = 'gn-accent gn-accent--' + a + (curAccent === a ? ' is-active' : '');
+        /* Inline, because the swatch colour is the data here. */
+        ab.style.cssText = 'width:26px;height:26px;padding:0;border:0;border-radius:50%;cursor:pointer;background:' + GN_ACCENT_HEX[a] +
+          (curAccent === a ? ';box-shadow:0 0 0 2px var(--gn-view-bg, #fff), 0 0 0 4px ' + GN_ACCENT_HEX[a] : '');
+        ab.setAttribute('role', 'radio');
+        ab.setAttribute('aria-checked', curAccent === a ? 'true' : 'false');
+        ab.title = T('gn_accent_' + a);
+        ab.setAttribute('aria-label', T('gn_accent_' + a));
+        ab.addEventListener('click', function () {
+          try {
+            if (a === 'blue') localStorage.removeItem('sp.gnaccent');
+            else localStorage.setItem('sp.gnaccent', a);
+          } catch (e) {}
+          applySkin();
+          render();
+        });
+        acPick.appendChild(ab);
+      });
+      acRow.appendChild(acPick);
+      b.appendChild(acRow);
+    }
+
     var uiRow = document.createElement('div');
     uiRow.className = 'switchrow';
     var utx = document.createElement('div');
     utx.className = 'switchrow__text';
     utx.appendChild(global.Views.el('div', 'switchrow__title', T('set_ui_mode')));
-    utx.appendChild(global.Views.el('div', 'switchrow__desc', T('set_ui_auto')));
+    /* The skin drops this subtitle: it only repeats the first option. */
+    if (!global.I18N.skin()) utx.appendChild(global.Views.el('div', 'switchrow__desc', T('set_ui_auto')));
     uiRow.appendChild(utx);
     var useg = document.createElement('div');
     useg.className = 'btn-group';
@@ -3017,7 +3489,8 @@
       eseg.appendChild(eb);
     });
     e67Row.appendChild(eseg);
-    b.appendChild(e67Row);
+    /* The 67 trigger does not exist in the GNOME skin, so neither does its switch. */
+    if (!global.I18N.skin()) b.appendChild(e67Row);
 
     c.appendChild(b);
     var frag = document.createDocumentFragment();
@@ -3025,19 +3498,47 @@
     /* Palette and surface controls follow the theme selector immediately. On
        phones these are the main reason to open Appearance, and burying them
        after the long greeting and style cards meant several screens of scroll. */
-    frag.appendChild(settingsColour());
-    if (s.accent && s.accent.surface === 'glass') frag.appendChild(settingsGlass());
-    frag.appendChild(settingsDesign());
-    frag.appendChild(settingsGreeting());
-    frag.appendChild(settingsArt());
+    /* The GNOME skin takes its colour from the Adwaita accent above, and has
+       no glass, artwork, greeting or shell forms, so those cards are not
+       built at all rather than hidden. */
+    if (!global.I18N.skin()) {
+      frag.appendChild(settingsColour());
+      if (s.accent && s.accent.surface === 'glass') frag.appendChild(settingsGlass());
+      frag.appendChild(settingsDesign());
+      frag.appendChild(settingsGreeting());
+      frag.appendChild(settingsArt());
+    }
 
-    var kc = global.Views.card(T('keyboard'), 'warn');
-    var kb = document.createElement('div');
-    kb.className = 'card__body';
-    kb.appendChild(global.Views.el('p', 'subjrow__meta', T('kb_hint')));
-    kc.appendChild(kb);
-    frag.appendChild(kc);
+    frag.appendChild(keyboardCard('warn'));
     return frag;
+  }
+
+  /* The shortcut list. The original UI keeps its one-line hint; the GNOME
+     skin lists one shortcut per row, as a Keyboard Shortcuts window does. */
+  function keyboardCard(icon) {
+    if (!global.I18N.skin()) {
+      var kc = global.Views.card(T('keyboard'), icon);
+      var kb = document.createElement('div');
+      kb.className = 'card__body';
+      kb.appendChild(global.Views.el('p', 'subjrow__meta', T('kb_hint')));
+      kc.appendChild(kb);
+      return kc;
+    }
+    var gc = global.Views.card(T('gn_kb_title'), icon);
+    var gb = document.createElement('div');
+    gb.className = 'card__body';
+    [['N', 'gn_kb_new'], ['T', 'gn_kb_today'], ['/', 'gn_kb_search'], ['Esc', 'gn_kb_close']].forEach(function (k) {
+      var r = document.createElement('div');
+      r.className = 'switchrow';
+      var tx = document.createElement('div');
+      tx.className = 'switchrow__text';
+      tx.appendChild(global.Views.el('div', 'switchrow__title', T(k[1])));
+      r.appendChild(tx);
+      r.appendChild(global.Views.el('kbd', '', k[0]));
+      gb.appendChild(r);
+    });
+    gc.appendChild(gb);
+    return gc;
   }
 
   function settingsGrades() {
@@ -3228,7 +3729,7 @@
       [T('data_size'), sizeOf(global.Store.exportText())],
       [T('version_label'), (health.toBuild || String(global.APP_BUILD || '\u2014'))]
     ];
-    if (health.upgraded) hrows.push([T('data_upgraded'), (health.fromBuild || '?') + ' \u2192 ' + (health.toBuild || '?')]);
+    if (health.upgraded) hrows.push([T('data_upgraded'), (health.fromBuild || '?') + G(' \u2192 ', global.I18N.getLang() === 'zh' ? ' 至 ' : ' to ') + (health.toBuild || '?')]);
     hrows.forEach(function (p2) {
       var r = document.createElement('div');
       r.className = 'kv__row';
@@ -3306,7 +3807,10 @@
         rb.className = 'btn btn--sm';
         rb.textContent = T('data_restore');
         rb.addEventListener('click', function () {
-          global.UI.confirm({ message: T('data_restore') + ' — ' + sn.day + '?', danger: true }).then(function (ok) {
+          var rq = global.I18N.skin()
+            ? { title: T('gn_restore_title'), message: sn.day, confirmText: T('gn_restore'), danger: true }
+            : { message: T('data_restore') + ' — ' + sn.day + '?', danger: true };
+          global.UI.confirm(rq).then(function (ok) {
             if (!ok) return;
             global.Store.restoreSnapshot(sn.at);
             global.UI.toast(T('toast_imported'), 'ok');
@@ -3546,7 +4050,7 @@
       goR.textContent = T('sync_link_device');
       goR.addEventListener('click', function () {
         var v = global.UI.readFields(af);
-        if (!v.url) { global.UI.toast(T('sync_relay_url') + ' — ' + T('required'), 'error'); return; }
+        if (!v.url) { global.UI.toast(G(T('sync_relay_url') + ' — ' + T('required'), T('gn_relay_required')), 'error'); return; }
         goR.disabled = true;
         global.SYNC.pair(v.code || undefined, v.url).then(function () {
           global.UI.toast(T('toast_sync_on'), 'ok');
@@ -3662,7 +4166,7 @@
       }
       main.appendChild(nm);
       main.appendChild(global.Views.el('div', 'devrow__meta',
-        (d.platform ? platformLabel(d.platform) + ' · ' : '') + T('sync_device_seen', { when: lastSeen(d.last) })));
+        (d.platform ? platformLabel(d.platform) + SEP(' · ') : '') + T('sync_device_seen', { when: lastSeen(d.last) })));
       row.appendChild(main);
 
       if (d.id !== mine) {
@@ -3943,12 +4447,12 @@
     author.className = 'authorcard';
     var av = document.createElement('span');
     av.className = 'authorcard__avatar';
-    av.textContent = 'S';
+    av.textContent = ((global.APP_AUTHORS && global.APP_AUTHORS[0]) || 'S').replace(/^\[/, '').charAt(0).toUpperCase();
     author.appendChild(av);
     var am = document.createElement('div');
     am.className = 'authorcard__body';
     am.appendChild(global.Views.el('div', 'authorcard__label', T('about_author')));
-    am.appendChild(global.Views.el('div', 'authorcard__name', T('author_name')));
+    am.appendChild(global.Views.el('div', 'authorcard__name', global.formatAuthors ? global.formatAuthors(T('authors_and')) : ''));
     am.appendChild(global.Views.el('div', 'authorcard__note', T('author_note')));
     author.appendChild(am);
     b.appendChild(author);
@@ -3960,10 +4464,10 @@
        whether it is stale, so showing it is what lets a user say "mine still
        says .6" and be believed. A hard-coded version string can only ever
        mislead. */
-    [[T('version_label'), (global.APP_VERSION || '') + '  \u00b7  ' + String(global.APP_BUILD || '\u2014')],
+    [[T('version_label'), (global.APP_VERSION || '') + SEP('  \u00b7  ') + String(global.APP_BUILD || '\u2014')],
      [T('data_records'), String(global.Store.countRecords())],
      [T('tools'), String(global.Tools.registry.length)],
-     [T('set_scale'), 'A+ \u2265 95.5 \u00b7 \u2026 F (9 bands)'],
+     [T('set_scale'), G('A+ \u2265 95.5 \u00b7 \u2026 F (9 bands)', 'A+ \u2265 95.5 to F, 9 bands')],
      [T('set_cutoff'), global.Store.settings().cutoff],
      [T('sync_device'), global.Store.meta().deviceName]].forEach(function (p) {
       var r = document.createElement('div');
@@ -4008,7 +4512,7 @@
         }
         if (!r.behind) {
           done(ZHlabel('\u5df2\u662f\u6700\u65b0\u7248\u672c ' + r.current,
-                       'Already up to date \u2014 ' + r.current), 'ok');
+                       G('Already up to date \u2014 ', 'Up to date: ') + r.current), 'ok');
           return;
         }
         /* Ask, then install. The old flow installed immediately, which is
@@ -4032,6 +4536,10 @@
     terms.textContent = ZHlabel(
       '数据保障：本机持久存储 + 每日自动快照（保留 7 份）+ 手动下载备份文件 + 与另一台设备的实时同步。四层保护，任何一层都能独立恢复全部数据。',
       'Data protection: on-device persistence + a daily automatic snapshot (7 kept) + manual backup files + live sync to your other device. Four independent layers — any one of them can restore everything.'
+    );
+    if (global.I18N.skin()) terms.textContent = ZHlabel(
+      '数据保存在四处，任何一处都能恢复全部数据：本机存储、每日自动快照（保留 7 份）、手动下载的备份文件，以及与另一台设备的同步',
+      'Your data is kept in four places, and any one of them can restore everything: on-device storage, a daily snapshot (7 kept), backup files you download, and sync with your other device'
     );
     b.appendChild(terms);
 
@@ -4211,12 +4719,7 @@
     wrap.appendChild(uc);
 
     /* ---- keyboard ---- */
-    var kc = global.Views.card(T('keyboard'), 'grid');
-    var kb = document.createElement('div');
-    kb.className = 'card__body';
-    kb.appendChild(global.Views.el('p', 'subjrow__meta', T('kb_hint')));
-    kc.appendChild(kb);
-    wrap.appendChild(kc);
+    wrap.appendChild(keyboardCard('grid'));
 
     return wrap;
   }
@@ -4246,10 +4749,10 @@
       if (!global.Store.validate(env)) { global.UI.toast(T('data_read_bad'), 'error'); return; }
 
       var counts = env.counts || {};
-      var summary = Object.keys(counts).map(function (k) { return k + ': ' + counts[k]; }).join('  ·  ');
+      var summary = Object.keys(counts).map(function (k) { return k + ': ' + counts[k]; }).join(SEP('  ·  '));
       var body = document.createElement('div');
       body.appendChild(global.Views.el('p', 'dlg__text',
-        (env.device ? env.device + ' · ' : '') + (env.exportedAt || '') + '\n' + summary));
+        (env.device ? env.device + SEP(' · ') : '') + (env.exportedAt || '') + '\n' + summary));
       body.firstChild.style.whiteSpace = 'pre-wrap';
       var note = document.createElement('p');
       note.className = 'dlg__text';
@@ -4261,7 +4764,8 @@
       body.appendChild(note);
 
       global.UI.dialog({
-        title: T('data_read') + ' — ' + file.name,
+        title: G(T('data_read') + ' — ' + file.name, T('data_read')),
+        subtitle: G(undefined, file.name),
         body: body,
         size: 'md',
         actions: [
@@ -4454,14 +4958,14 @@
     var latestRel = (global.RELEASES && global.RELEASES[0]) || null;
     var kicker = document.createElement('div');
     kicker.className = 'upd__kicker';
-    kicker.textContent = 'S-PLANNER HORIZON · ' + (global.APP_VERSION || 'V9.0') + ' · BY SAM JIANG';
+    kicker.textContent = 'S-Planner ' + (global.APP_VERSION || '') + (global.APP_AUTHORS && global.APP_AUTHORS.length ? SEP(' · ') + global.formatAuthors(T('authors_and')) : '');
     var title = document.createElement('div');
     title.className = 'upd__title';
-    title.textContent = (langNow === 'zh' ? '视界' : 'Horizon') + (global.APP_VERSION ? ' ' + global.APP_VERSION : '');
+    title.textContent = 'S-Planner' + (global.APP_VERSION ? ' ' + global.APP_VERSION : '');
     var sub = document.createElement('div');
     sub.className = 'upd__sub';
     sub.textContent = (latestRel && latestRel.title && (latestRel.title[langNow] || latestRel.title.en))
-      || (langNow === 'zh' ? '视界已启。更清晰、更沉静，也更顺手。' : 'A calmer, sharper study universe is ready.');
+      || (langNow === 'zh' ? '已更新到新版本。' : 'Updated to the new version.');
     var greeting = document.createElement('div');
     greeting.className = 'upd__greeting';
     var currentSettings = global.Store.settings();
@@ -4630,10 +5134,30 @@
       /* The executable shell owns the current version, never an independently
          refreshed build.js. A cached bundle and a newer stamp must not combine
          into a false "already up to date" answer. */
-      var shellBuild = global.RELEASES && global.RELEASES[0] && global.RELEASES[0].build;
+      var shellBuild = global.__SHELL_BUILD || (global.RELEASES && global.RELEASES[0] && global.RELEASES[0].build);
       return String(shellBuild || global.APP_BUILD || '');
     },
     version: function () { return String(global.APP_VERSION || ''); },
+
+    /* Order two build stamps "YYYY-MM-DD.N" (N numeric, so .112 > .99).
+       Returns -1, 0 or 1. A stamp in any other shape is compared as text
+       when both are unknown, and an unknown remote stamp never outranks a
+       known local one. */
+    compareBuilds: function (a, b) {
+      function parse(s) {
+        var m = /^(\d{4}-\d{2}-\d{2})(?:\.(\d+))?$/.exec(String(s || '').trim());
+        return m ? { d: m[1], n: Number(m[2] || 0) } : null;
+      }
+      var pa = parse(a), pb = parse(b);
+      if (pa && pb) {
+        if (pa.d !== pb.d) return pa.d < pb.d ? -1 : 1;
+        return pa.n === pb.n ? 0 : (pa.n < pb.n ? -1 : 1);
+      }
+      if (!pa && pb) return -1;
+      if (pa && !pb) return 1;
+      a = String(a || ''); b = String(b || '');
+      return a === b ? 0 : (a < b ? -1 : 1);
+    },
 
     /* Ask the relay API for its current version. This works even when the page
        is loaded from file:// or an old share origin: /api/* has an explicit
@@ -4660,15 +5184,23 @@
         if (!bases.length) { resolve({ ok: false, reason: 'no-relay', current: cur }); return; }
         var ts = Date.now();
 
+        var olderSeen = null;
         function acceptVersion(j, base) {
           var latest = String(j.build || '');
           if (!latest) return false;
+          /* A backup relay can still serve an OLDER build. That is never an
+             update: try the remaining sources, and if none is newer, report
+             "up to date" rather than offering a downgrade. */
+          if (cur && Update.compareBuilds(latest, cur) < 0) {
+            if (!olderSeen) olderSeen = { latest: latest, base: base };
+            return false;
+          }
           var zh = global.I18N && global.I18N.getLang() === 'zh';
           var notes = zh && Array.isArray(j.notesZh) ? j.notesZh : (Array.isArray(j.notes) ? j.notes : []);
           resolve({
             ok: true, current: cur, currentMissing: !cur, latest: latest,
             version: j.version || '', notes: notes, published: j.published || '',
-            behind: !cur || latest !== cur, sourceBase: base
+            behind: !cur || Update.compareBuilds(latest, cur) > 0, sourceBase: base
           });
           return true;
         }
@@ -4704,10 +5236,7 @@
           return request(base + '/js/build.js?ts=' + ts, false).then(function (text) {
             var m = text && text.match(/APP_BUILD\s*=\s*'([^']+)'/);
             var vm = text && text.match(/APP_VERSION\s*=\s*'([^']+)'/);
-            if (m) {
-              acceptVersion({ build: m[1], version: vm ? vm[1] : '' }, base);
-              return;
-            }
+            if (m && acceptVersion({ build: m[1], version: vm ? vm[1] : '' }, base)) return;
             tryBase(i + 1);
           });
         }
@@ -4724,6 +5253,13 @@
 
         function tryBase(i) {
           if (i >= bases.length) {
+            if (olderSeen) {
+              resolve({
+                ok: true, current: cur, currentMissing: false, latest: cur, version: Update.version(),
+                notes: [], published: '', behind: false, older: olderSeen.latest, sourceBase: olderSeen.base
+              });
+              return;
+            }
             resolve({ ok: false, reason: 'offline', current: cur, tried: bases.slice() });
             return;
           }

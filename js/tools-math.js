@@ -1,6 +1,8 @@
 /* S-Planner — Maths tools (fx-999 class) */
 (function (global) {
   'use strict';
+  /* SEP(a): a separator built in JS; a comma in the GNOME skin. */
+  var SEP = function (a) { return global.I18N.sep(a); };
 
   var Tools = global.Tools;
   var SC = global.SCICALC;
@@ -44,7 +46,7 @@
     ],
     [
       { label: 'x\u00B2', shift: 'x\u00B3', ins: '\u00B2', shiftIns: '\u00B3' },
-      { label: 'x\u02B8', shift: '\u02B8\u221Ax', ins: '^' },
+      { label: 'x\u02B8', shift: '\u02B8\u221Ax', ins: '^', shiftIns: '^(1/' },
       { label: '\u221A', shift: '\u221B', ins: '\u221A', shiftIns: '\u221B' },
       { label: 'log', shift: '10\u02E3', ins: 'log(', shiftIns: '10^(' },
       { label: 'ln', shift: 'e\u02E3', ins: 'ln(', shiftIns: 'exp(' },
@@ -268,7 +270,7 @@
             var ss = sf ? SC.surdString(sf) : null;
             if (ss && ss !== String(r.value)) parts.push(ss);
           }
-          st.sub = parts.join('  ·  ');
+          st.sub = parts.join(SEP('  ·  '));
         } else {
           st.result = '';
           st.sub = '';
@@ -292,7 +294,7 @@
           return;
         }
         if (k.action === 'sto') {
-          var v = SC.tryEvaluate(st.expr || String(st.ans), { Ans: st.ans, M: st.M });
+          var v = SC.tryEvaluate(st.expr || 'Ans', { Ans: st.ans, M: st.M });
           if (v.ok) { st.M = v.value; global.UI.toast('M \u2190 ' + SC.format(v.value), 'ok'); }
           st.shift = false;
           render();
@@ -322,23 +324,37 @@
         }
         var r = SC.tryEvaluate(st.expr, { Ans: st.ans, M: st.M });
         if (!r.ok) return;
-        var fr = SC.toFraction(r.value);
+        /* The decimal shown after S\u21D4D is rounded to 9 places; keep the exact
+           value so pressing S\u21D4D again still finds the fraction / \u03C0 / \u221A form. */
+        var val = (st.sdExpr && st.expr === st.sdExpr) ? st.sdValue : r.value;
+        function toDecimal() {
+          st.expr = SC.format(val);
+          st.sdExpr = st.expr;
+          st.sdValue = val;
+          st.fraction = false;
+        }
+        /* Whether the exact form is on screen is read from the expression itself,
+           not from a flag that AC and typing leave stale. */
+        var fr = SC.toFraction(val);
         if (fr && fr.d !== 1) {
-          st.fraction = !st.fraction;
-          if (st.fraction) {
-            st.expr = fr.n + '/' + fr.d;
+          var fs = fr.n + '/' + fr.d;
+          if (st.expr.replace(/\s/g, '') !== fs) {
+            st.expr = fs;
+            st.fraction = true;
           } else {
-            st.expr = SC.format(r.value);
+            toDecimal();
           }
         } else {
-          st.fraction = false;
-          var sf = SC.surdForm(r.value);
+          var sf = SC.surdForm(val);
           var ss = sf ? SC.surdString(sf) : null;
-          if (ss) {
+          if (ss && st.expr.replace(/\s/g, '') === ss) {
+            toDecimal();   // showing the \u03C0 / \u221A form: back to the decimal
+          } else if (ss) {
             st.expr = ss;
             st.fraction = true;
           } else {
-            global.UI.toast(T('calc_deg_conv') + ' \u2014 ' + SC.format(r.value), 'ok');
+            st.fraction = false;
+            global.UI.toast(T('calc_deg_conv') + ' \u2014 ' + SC.format(val), 'ok');
           }
         }
         preview();
@@ -505,7 +521,7 @@
         out.innerHTML = '';
         if (st.kind === 'quad') {
           var res = SC.solveQuadratic(st.a, st.b, st.c);
-          row(T('calc_disc'), SC.format(res.disc, { dp: 4 }));
+          if (res.disc !== null) row(T('calc_disc'), SC.format(res.disc, { dp: 4 }));
           if (res.type === 'none') row(T('calc_roots'), '\u2014');
           else if (res.type === 'complex') {
             var strs = SC.quadraticRootsString(res);
@@ -850,7 +866,8 @@
       b.appendChild(out);
 
       function parse(s) {
-        return String(s).split(/[,\s;]+/).map(Number).filter(function (v) { return !isNaN(v); });
+        return String(s).split(/[,\s;]+/).filter(function (t) { return t.trim() !== ''; })
+          .map(Number).filter(function (v) { return !isNaN(v); });
       }
 
       function row(k, v) {
@@ -909,7 +926,7 @@
     mass: { name: { en: 'Mass', zh: '质量' }, base: 'kg', units: { kg: 1, g: 0.001, mg: 0.000001, t: 1000, lb: 0.45359237, oz: 0.028349523125, st: 6.35029318 } },
     area: { name: { en: 'Area', zh: '面积' }, base: 'm\u00B2', units: { 'm\u00B2': 1, 'km\u00B2': 1e6, 'cm\u00B2': 1e-4, ha: 10000, acre: 4046.8564224, 'ft\u00B2': 0.09290304 } },
     volume: { name: { en: 'Volume', zh: '体积' }, base: 'L', units: { L: 1, mL: 0.001, 'm\u00B3': 1000, 'cm\u00B3': 0.001, gal: 3.785411784, qt: 0.946352946, pt: 0.473176473, cup: 0.2365882365, 'fl oz': 0.0295735295625 } },
-    speed: { name: { en: 'Speed', zh: '速度' }, base: 'm/s', units: { 'm/s': 1, 'km/h': 0.2777777778, mph: 0.44704, knot: 0.5144444444, 'ft/s': 0.3048 } },
+    speed: { name: { en: 'Speed', zh: '速度' }, base: 'm/s', units: { 'm/s': 1, 'km/h': 1 / 3.6, mph: 0.44704, knot: 1852 / 3600, 'ft/s': 0.3048 } },
     time: { name: { en: 'Time', zh: '时间' }, base: 's', units: { s: 1, min: 60, h: 3600, day: 86400, week: 604800 } },
     energy: { name: { en: 'Energy', zh: '能量' }, base: 'J', units: { J: 1, kJ: 1000, cal: 4.184, kcal: 4184, Wh: 3600, kWh: 3.6e6, eV: 1.602176634e-19 } },
     pressure: { name: { en: 'Pressure', zh: '压强' }, base: 'Pa', units: { Pa: 1, kPa: 1000, bar: 100000, atm: 101325, psi: 6894.757293168, mmHg: 133.322387415 } },

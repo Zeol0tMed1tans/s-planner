@@ -74,6 +74,7 @@
    * 92.49999999999999, rounds to 92.5, and correctly earns an A. */
   CALC.letterOf = function (percent) {
     if (percent === null || percent === undefined || isNaN(percent)) return null;
+    if (typeof percent === 'string' && percent.trim() === '') return null;   // Number('') is 0, not "no mark"
     var p = Math.round(Number(percent) * 1e10) / 1e10;
     for (var i = 0; i < CALC.BANDS.length; i++) {
       var b = CALC.BANDS[i];
@@ -140,13 +141,34 @@
    *   number categories -> { value: 24, max: 30 }
    *   exam category     -> { letter: 'A-' }
    * ------------------------------------------------------------------ */
+  /* '' / null / whitespace: no value entered (Number() would turn them into 0). */
+  function isBlank(v) {
+    return v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
+  }
+
   CALC.percentOf = function (score) {
     if (!score) return null;
     if (CALC.isLetter(score.letter)) return CALC.MID[score.letter];
+    if (isBlank(score.value)) return null;
     var v = Number(score.value);
     var m = Number(score.max);
     if (isNaN(v) || isNaN(m) || m <= 0) return null;
     return (v / m) * 100;
+  };
+
+  /* One item's percentage exactly as CALC.compute counts it: a numeric score
+     keeps its own percentage even with a letter badge; a letter-only score
+     takes its value from the user's letter policy. Null when unscored. */
+  CALC.itemPercent = function (item, letterPolicy) {
+    if (!item || !item.score) return null;
+    var sc = item.score;
+    var vv = isBlank(sc.value) ? NaN : Number(sc.value), mm = Number(sc.max);
+    if (!isNaN(vv) && !isNaN(mm) && mm > 0) return (vv / mm) * 100;
+    var letter = CALC.letterOfScore(sc, CALC.categoryOf(item));
+    if (!letter) return null;
+    if (letterPolicy === undefined) letterPolicy = global.Store && global.Store.settings ? global.Store.settings().letterValue : 'mid';
+    var v = CALC.letterValue(letter, letterPolicy);
+    return v === undefined ? null : v;
   };
 
   CALC.letterOfScore = function (score, category) {
@@ -165,6 +187,7 @@
        vanish from every average. Exams accept a letter OR a number since
        the 2026-11-17 score-form revision. */
     if (CALC.isLetter(item.score.letter)) return true;
+    if (isBlank(item.score.value)) return false;
     var v = Number(item.score.value);
     var m = Number(item.score.max);
     return !isNaN(v) && !isNaN(m) && m > 0;
@@ -268,7 +291,7 @@
       var cat = CALC.categoryOf(it);
       var letter = CALC.letterOfScore(it.score, cat);
       var numericPercent = null;
-      var vv = Number(it.score.value), mm = Number(it.score.max);
+      var vv = isBlank(it.score.value) ? NaN : Number(it.score.value), mm = Number(it.score.max);
       if (!isNaN(vv) && !isNaN(mm) && mm > 0) numericPercent = (vv / mm) * 100;
       /* A letter-only item takes its numeric stand-in from the user's policy;
          a numeric item keeps its own percentage even when a letter override
@@ -289,10 +312,10 @@
           distribution[letter] = (distribution[letter] || 0) + 1;
         }
         if (letterOnly) g.letterOnly = (g.letterOnly || 0) + 1;
-        if (cat !== 'exam') {
-          var v = Number(it.score.value), m = Number(it.score.max);
-          if (!isNaN(v) && !isNaN(m)) { g.earned += v; g.possible += m; }
-        }
+        /* Points total: every item that carries its own number, exams included
+           (exams may be entered as numbers since 2026-11-17); letter-only
+           items have no points to add. */
+        if (numericPercent !== null) { g.earned += vv; g.possible += mm; }
       }
 
       addTo(total);
@@ -344,14 +367,14 @@
     var examGroup = byCategory.exam;
     var examLetterAverage = null, examPercentAverage = null, examPointsAverage = null;
     if (examGroup.count) {
-      if (examGroup.letters.length) {
-        var midSum = 0;
-        for (var e = 0; e < examGroup.letters.length; e++) midSum += CALC.MID[examGroup.letters[e]];
-        examPercentAverage = midSum / examGroup.letters.length;
-      } else {
-        /* All exams carry their own numbers — the letter stand-in policy is
-           irrelevant when nothing letter-only is in the bucket. */
-        examPercentAverage = examGroup.numberAverage;
+      /* Numeric exams count with their own percentage; letter-only exams with
+         the letter-value policy (already in examGroup.percents, as for
+         bucketAverage). Averaging band midpoints of derived letters turned
+         96 and 88 (mean 92, A-) into an A. */
+      if (examGroup.percents.length) {
+        var pSum = 0;
+        for (var e = 0; e < examGroup.percents.length; e++) pSum += examGroup.percents[e];
+        examPercentAverage = pSum / examGroup.percents.length;
       }
 
       if (examGroup.points.length) {
@@ -586,12 +609,12 @@
   CALC.resolveTermScore = function (course, weights) {
     var w = CALC.normaliseRawWeights(weights);
     var term = Number(course && course.term);
-    var mid = course && course.mid !== '' && course.mid !== null && course.mid !== undefined ? Number(course.mid) : NaN;
-    var fin = course && course.final !== '' && course.final !== null && course.final !== undefined ? Number(course.final) : NaN;
+    var mid = course && !isBlank(course.mid) ? Number(course.mid) : NaN;
+    var fin = course && !isBlank(course.final) ? Number(course.final) : NaN;
     var hasMid = !isNaN(mid), hasFin = !isNaN(fin);
 
     var score = null, source = 'none';
-    if (!isNaN(term) && course.term !== '' && course.term !== null && course.term !== undefined) {
+    if (!isNaN(term) && !isBlank(course.term)) {
       score = term; source = 'term';
     } else if (hasMid && hasFin) {
       var wm = Number(w.mid) || 0, wf = Number(w.final) || 0;

@@ -27,7 +27,7 @@
   Tools.register({
     id: 'graph', group: 'math', icon: 'chart', accent: '#2447f0',
     title: { en: 'Function grapher', zh: '函数绘图' },
-    desc: { en: 'Plot any function and read its shape', zh: '画出任意函数，看清它的形状' },
+    desc: { en: 'Plot any function', zh: '画出任意函数的图像' },
     render: function () {
       var frag = document.createDocumentFragment();
 
@@ -82,8 +82,8 @@
         var btn = el('button', 'btn btn--sm', z[0]);
         btn.type = 'button';
         btn.addEventListener('click', function () {
-          var a = Number(fMin._input.value) || -10;
-          var m = Number(fMax._input.value) || 10;
+          var a = numOr(fMin._input.value, -10);
+          var m = numOr(fMax._input.value, 10);
           var mid = (a + m) / 2, half = (m - a) / 2 * z[1];
           fMin._input.value = U.round(mid - half, 2);
           fMax._input.value = U.round(mid + half, 2);
@@ -112,12 +112,26 @@
         } catch (e) { return fallback; }
       }
 
+      /* 0 is a valid bound; only an empty or non-numeric field uses the default. */
+      function numOr(v, dflt) {
+        var raw = String(v === undefined || v === null ? '' : v).trim(), n = Number(raw);
+        return raw === '' || !isFinite(n) ? dflt : n;
+      }
+
+      /* Plot in radians whatever the calculator's DEG/RAD/GRA setting is:
+         x is a real-number axis, and sin(x) on [-10, 10] in degrees is a
+         nearly straight line. */
+      function evalRad(ast, scope) {
+        var SC = global.SCICALC, mode = SC.angleMode;
+        SC.angleMode = 'RAD';
+        try { return SC.evaluate(ast, scope); }
+        finally { SC.angleMode = mode; }
+      }
+
       function draw() {
         var src = String(fExpr._input.value || '').trim();
-        var xmin = Number(fMin._input.value);
-        var xmax = Number(fMax._input.value);
-        if (!isFinite(xmin)) xmin = -10;
-        if (!isFinite(xmax)) xmax = 10;
+        var xmin = numOr(fMin._input.value, -10);
+        var xmax = numOr(fMax._input.value, 10);
         if (xmax <= xmin) { xmax = xmin + 1; fMax._input.value = xmax; }
 
         var ast = null, err = '';
@@ -144,7 +158,7 @@
             var x = xmin + (xmax - xmin) * i / (N - 1);
             var y = null;
             try {
-              var v = global.SCICALC.evaluate(ast, { x: x });
+              var v = evalRad(ast, { x: x });
               if (typeof v === 'number' && isFinite(v)) y = v;
             } catch (e) { y = null; }
             pts.push({ x: x, y: y });
@@ -212,9 +226,9 @@
           read.textContent = '';
         } else {
           status.className = 'banner banner--ok';
-          status.textContent = L('y = ', 'y = ') + src + '   ·   x \u2208 [' + U.round(xmin, 2) + ', ' + U.round(xmax, 2) + ']';
+          status.textContent = L('y = ', 'y = ') + src + global.I18N.sep('   ·   ') + 'x \u2208 [' + U.round(xmin, 2) + ', ' + U.round(xmax, 2) + ']';
           var probe = null;
-          try { probe = global.SCICALC.evaluate(ast, { x: 1 }); } catch (e) { probe = null; }
+          try { probe = evalRad(ast, { x: 1 }); } catch (e) { probe = null; }
           read.textContent = (probe === null || !isFinite(probe)) ? '' : 'y(1) = ' + U.round(probe, 4);
         }
       }
@@ -233,7 +247,7 @@
   Tools.register({
     id: 'mistakes', group: 'learn', icon: 'flag', accent: '#c2410c',
     title: { en: 'Mistake log', zh: '错题本' },
-    desc: { en: 'Keep every error and the fix that kills it', zh: '记下每道错题和让它不再错的方法' },
+    desc: { en: 'Every mistake and its fix', zh: '错题与订正' },
     render: function (ctx) {
       var frag = document.createDocumentFragment();
       var filter = 'open';

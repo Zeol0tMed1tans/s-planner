@@ -17,6 +17,8 @@
  */
 (function (global) {
   'use strict';
+  /* SEP(a): a separator built in JS; a comma in the GNOME skin. */
+  var SEP = function (a) { return global.I18N.sep(a); };
 
   var Tools = global.Tools;
   var T = function (k, v) { return global.I18N.t(k, v); };
@@ -42,6 +44,10 @@
   var altBase = null;
 
   function base() {
+    /* Files go to the same relay as the records: after a failover sync may
+       be on the backup host, and the page itself may be served elsewhere. */
+    var relay = (global.SYNC && typeof global.SYNC.relayBase === 'function') ? global.SYNC.relayBase() : '';
+    if (relay) return relay;
     if (location.protocol === 'file:') {
       return (global.SYNC && global.SYNC.KNOWN_RELAYS && global.SYNC.KNOWN_RELAYS[0]) || '';
     }
@@ -190,8 +196,8 @@
     accent: '#0f9d76',
     title: { en: 'File transfer station', zh: '文件中转站' },
     desc: {
-      en: 'Send a file to your other device — no size games, no speed limit',
-      zh: '把文件传到另一台设备——不限速、不压缩'
+      en: 'Send a file to your other device',
+      zh: '把文件传到另一台设备'
     },
     render: function () {
       var frag = document.createDocumentFragment();
@@ -340,7 +346,7 @@
         var nm = el('div', 'filerow__name', f.name);
         nm.title = f.name;
         meta.appendChild(nm);
-        meta.appendChild(el('div', 'filerow__sub', fmtBytes(f.size) + ' · ' + when(f.at)));
+        meta.appendChild(el('div', 'filerow__sub', fmtBytes(f.size) + SEP(' · ') + when(f.at)));
         r.appendChild(meta);
 
         var dl = el('button', 'btn btn--sm btn--primary');

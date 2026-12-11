@@ -1,17 +1,41 @@
 {
-  "build": "2026-12-06.111",
-  "version": "V9.0",
-  "published": "2026-12-06",
+  "build": "2026-12-10.116",
+  "version": "V9.1.0",
+  "published": "2026-12-10",
   "notes": [
-    "Upgraded Notes Galaxy to the full 300,040-point Andromeda M31 + M110 Motion-Blur WebGL2 engine (6,400 M110 companion stars, outer spiral-arm feathering, weak gravitational lensing, triple-buffered STREAM_DRAW depth sorting, toggleable 11-tap cinematic camera motion blur, silky exponential smooth zoom, and an optional M31 Core Flight + Schwarzschild Black Hole Easter Egg tucked cleanly inside Notes Control Center).",
-    "Eliminated star glare, zoom-out flicker, layer fighting, and label drift completely: subject stars now render inside the SAME RGBA16F HDR pass with real galactic dust-lane extinction, perspective-scaled anti-aliased pinpoint optics, order-independent additive blending, and laser-locked directional star-caret tags that avoid overlapping neighboring stars.",
-    "Fixed the Notes topbar Controls button stacking bug so Notes Control Center always opens cleanly above the Galaxy, added an embedded Star System HUD + Empty-System 'Create first note' prompt + Galaxy Quick Bar, clarified Course Hub notes with an Auto-sync badge, a 1-tap Auto-sync toggle, a 4-card 'How Notes Works' guide, and optional cleanup of unmodified Course Hub shells on Delete-for-all.",
-    "Upgraded on-device Timetable OCR with auto dark-mode screenshot inversion, O(N) integral-image local shadow/colored-cell illumination normalization, 3×3 glyph unsharp sharpening, fine auto-deskew (±4.5°), exact-width printed-rule erasure, and adaptive PSM 11/6 dual-pass recognition — authored by Sam Jiang."
+    "Added an Interface Style setting. GNOME is a flat, plain look; the original S-Planner look stays the default. The choice is saved on each device.",
+    "Importing a timetable from a photo is faster: an upright photo takes about 3 seconds instead of 7. The text recogniser now ships with the app, so import also works offline.",
+    "Notes no longer keeps the graphics card busy. The galaxy stops drawing when it is hidden, and draws less when nothing moves.",
+    "Fixed the New note button overlapping the subject name in the galaxy quick bar. Long subject names now wrap.",
+    "Fixed phones sometimes going back to an older version after an update. The app no longer offers an update to the version you already have, or to an older one.",
+    "Opening a pairing link now asks before pairing, and shows the code and the server it will sync with.",
+    "Fixed a new device overwriting your settings, and two open tabs overwriting each other's changes.",
+    "Fixed a failed upload holding up sync, and edits being lost when the device storage is full.",
+    "Subjects with the same name are no longer merged on their own. Merge them yourself from the subject list.",
+    "Grades: a blank score no longer counts as 0, numeric exam scores count in the weighted average, and the what-if box matches the average above it.",
+    "SHSID GPA: unweighted GPA can be a simple average or weighted by credits.",
+    "Calculator fixes: 1/2π, log(a,b) as log base a of b, quartiles, and integrals with an open end such as ∫1/√x from 0 to 1.",
+    "The Pomodoro timer keeps the right time when the phone is locked or you switch views.",
+    "Fixed note content and imported files being able to run code inside the app.",
+    "The Back button closes the open dialog first, deleting asks for confirmation, and the calendar and task lists work with the keyboard.",
+    "Release notes are now written in plain language."
   ],
   "notesZh": [
-    "升级笔记星系至完整 300,040 点仙女座 M31 + M110 动态模糊 WebGL2 引擎（6,400 颗 M110 伴星系恒星、外旋臂羽化与弱引力透镜、三缓冲 STREAM_DRAW 深度排序、可开关 11 采样电影级动态模糊、丝滑指数阻尼缩放，并在控制中心中优雅收纳可选的「飞向星核 · 黑洞彩蛋」，日常笔记依然纯粹高效）。",
-    "彻底修复恒星过亮、缩远旋转闪烁、图层打架与标签偏移：科目恒星现与仙女座同处单一 RGBA16F HDR 通道，支持真实银盘尘埃带消光、三维透视抗锯齿点光源与零顺序冲突叠加，科目标签新增发光方向尖角并自动避让邻星，0px 死锁紧跟每颗恒星。",
-    "彻底修复笔记顶栏控制按钮点击无反应（堆叠层级遮挡）与空恒星系无法新建笔记的问题：新增嵌入式恒星系底栏 HUD、空科目「创建第一篇笔记」引导卡片与星系快捷条；为课程主页新增「自动同步」角标、一键开关、4 格用法速览与完全删除时自动清理未修改课程主页空壳的选项。",
-    "全面升级离线课表 OCR：支持深色模式截图自动反相、O(N) 积分图局部光照/彩色单元格底色归一化、3×3 笔画锐化、±4.5° 自动纠偏、精准线宽格线擦除与 PSM 11/6 双通道自适应识别——视界 V9.0 由 Sam Jiang 打造。"
+    "新增“界面风格”设置。GNOME 是简洁平直的外观；默认仍是原来的 S-Planner 外观。每台设备分别保存这个选择。",
+    "用照片导入课表更快了：正放的照片约 3 秒完成，原来约 7 秒。文字识别引擎随应用提供，离线也能导入。",
+    "笔记不再一直占用显卡。星系隐藏时停止绘制，画面不动时绘制次数也更少。",
+    "修复了星系快捷栏里“新建笔记”按钮挡住科目名称的问题。较长的科目名称现在会换行。",
+    "修复了手机更新后有时退回旧版本的问题。应用不会再提示更新到当前版本或更旧的版本。",
+    "打开配对链接时会先询问，并显示配对码和将要同步的服务器。",
+    "修复了新设备覆盖原有设置，以及同时打开两个标签页时互相覆盖改动的问题。",
+    "修复了上传失败会卡住同步，以及设备存储空间已满时丢失改动的问题。",
+    "同名科目不再自动合并，可以在科目列表里手动合并。",
+    "成绩：空白分数不再算作 0 分，加权平均计入数字形式的考试成绩，“如果”估算与上方的平均分一致。",
+    "SHSID GPA：非加权 GPA 可以选择简单平均或按学分加权。",
+    "计算器修复：1/2π、log(a,b) 表示以 a 为底 b 的对数、四分位数，以及像 0 到 1 的 ∫1/√x 这样端点无界的积分。",
+    "手机锁屏或切换页面时，番茄钟仍能准确计时。",
+    "修复了笔记内容和导入的文件可以在应用内运行代码的问题。",
+    "返回键会先关闭当前对话框，删除前会先确认，日历和任务列表可以用键盘操作。",
+    "更新日志改用简明的说法。"
   ]
 }

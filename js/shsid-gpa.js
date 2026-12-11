@@ -13,8 +13,13 @@
 
   function text(v) {
     var lang = global.I18N && global.I18N.getLang ? global.I18N.getLang() : 'en';
-    if (v && typeof v === 'object') return v[lang] || v.en || '';
+    if (v && typeof v === 'object') return skinMeta(v[lang] || v.en || '', lang);
     return String(v || '');
+  }
+  /* GNOME skin: programme labels use commas, not middle dots. */
+  function skinMeta(s, lang) {
+    if (!(global.I18N && global.I18N.skin && global.I18N.skin())) return s;
+    return String(s).replace(/ · /g, lang === 'zh' ? '，' : ', ');
   }
   function loc(en, zh) { return { en: en, zh: zh }; }
 
@@ -340,8 +345,11 @@
     }
     var n = Number(value);
     if (isNaN(n) || n < 0 || n > 100) return null;
+    /* Highest band whose lower bound is reached. Testing `max` too left gaps
+       (59.9999995 fell between 59.999999 and 60 and the course vanished);
+       `max` is only used for the scale labels. No rounding: 92.9 is an A-. */
     for (var i = PERCENT_BANDS.length - 1; i >= 0; i--) {
-      if (n >= PERCENT_BANDS[i].min && n <= PERCENT_BANDS[i].max) return PERCENT_BANDS[i];
+      if (n >= PERCENT_BANDS[i].min) return PERCENT_BANDS[i];
     }
     return null;
   }
@@ -389,6 +397,9 @@
       grade: 10,
       scheduleId: 'g10-school',
       activeSemester: 's1',
+      /* 'simple': every course counts once. 'credit': courses count by credit,
+         like the weighted GPA. Schools differ, so the student picks. */
+      unweightedMode: 'simple',
       semesters: { s1: {}, s2: {} }
     };
   }
@@ -401,6 +412,7 @@
     var wanted = scheduleById(candidate.scheduleId);
     state.scheduleId = (wanted && wanted.grade === state.grade) ? wanted.id : byGrade[0].id;
     state.activeSemester = candidate.activeSemester === 's2' ? 's2' : 's1';
+    state.unweightedMode = candidate.unweightedMode === 'credit' ? 'credit' : 'simple';
     var schedule = scheduleById(state.scheduleId);
     ['s1', 's2'].forEach(function (semKey) {
       state.semesters[semKey] = {};
@@ -437,7 +449,7 @@
     };
   }
 
-  function computeSemester(schedule, inputs) {
+  function computeSemester(schedule, inputs, unweightedMode) {
     inputs = inputs || {};
     var normal = [], maxGroups = {}, matrixGroups = {};
     schedule.slots.forEach(function (slotDef) {
@@ -487,7 +499,7 @@
     });
 
     var weightedPoints = 0, credits = 0, selectedCourses = 0;
-    var unweightedPoints = 0, unweightedCount = 0;
+    var unweightedPoints = 0, unweightedCount = 0, unweightedCreditPoints = 0, unweightedCredits = 0;
     normal.forEach(function (r) {
       if (r.selected && !r.groupExcluded) {
         weightedPoints += r.weightedValue;
@@ -497,6 +509,8 @@
       if (r.selected && !r.groupExcluded && r.unweighted !== null && r.unweighted !== undefined) {
         unweightedPoints += r.unweighted;
         unweightedCount++;
+        unweightedCreditPoints += r.unweighted * r.credit;
+        unweightedCredits += r.credit;
       }
     });
 
@@ -508,15 +522,36 @@
       gpa: credits > 0 ? weightedPoints / credits : null,
       unweightedPoints: unweightedPoints,
       unweightedCount: unweightedCount,
-      unweighted: unweightedCount > 0 ? unweightedPoints / unweightedCount : null
+      unweightedSimple: unweightedCount > 0 ? unweightedPoints / unweightedCount : null,
+      unweightedByCredit: unweightedCredits > 0 ? unweightedCreditPoints / unweightedCredits : null,
+      unweighted: unweightedMode === 'credit'
+        ? (unweightedCredits > 0 ? unweightedCreditPoints / unweightedCredits : null)
+        : (unweightedCount > 0 ? unweightedPoints / unweightedCount : null)
     };
+  }
+
+  function avgOf(values) {
+    var v = values.filter(function (x) { return x !== null && x !== undefined; });
+    return v.length ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null;
+  }
+
+  /* "Unweighted · 3.500 (by course) · 3.600 by credit": the chosen mode first,
+     the other in brackets so the two can be compared at a glance. */
+  function unweightedLine(r) {
+    var fmt = function (v) { return v === null || v === undefined ? '—' : v.toFixed(3); };
+    var T = function (k) { return global.I18N.t(k); };
+    var credit = r.unweightedMode === 'credit';
+    var main = credit ? r.unweightedByCreditGPA : r.unweightedSimpleGPA;
+    var other = credit ? r.unweightedSimpleGPA : r.unweightedByCreditGPA;
+    var sep = global.I18N.colon ? global.I18N.colon(' · ') : ' · ';
+    return T('gpa_unweighted') + sep + fmt(main) + ' (' + T(credit ? 'gpa_unweighted_simple' : 'gpa_unweighted_credit') + ' ' + fmt(other) + ')';
   }
 
   function computeState(state) {
     state = sanitizeState(state);
     var schedule = scheduleById(state.scheduleId);
-    var s1 = computeSemester(schedule, state.semesters.s1);
-    var s2 = computeSemester(schedule, state.semesters.s2);
+    var s1 = computeSemester(schedule, state.semesters.s1, state.unweightedMode);
+    var s2 = computeSemester(schedule, state.semesters.s2, state.unweightedMode);
     var weighted = [s1.gpa, s2.gpa].filter(function (v) { return v !== null && v !== undefined; });
     var unweighted = [s1.unweighted, s2.unweighted].filter(function (v) { return v !== null && v !== undefined; });
     return {
@@ -525,6 +560,9 @@
       semesters: { s1: s1, s2: s2 },
       weightedGPA: weighted.length ? weighted.reduce(function (a, b) { return a + b; }, 0) / weighted.length : null,
       unweightedGPA: unweighted.length ? unweighted.reduce(function (a, b) { return a + b; }, 0) / unweighted.length : null,
+      unweightedSimpleGPA: avgOf([s1.unweightedSimple, s2.unweightedSimple]),
+      unweightedByCreditGPA: avgOf([s1.unweightedByCredit, s2.unweightedByCredit]),
+      unweightedMode: state.unweightedMode,
       semesterCount: weighted.length,
       maxGPA: maximumGpa(schedule)
     };
@@ -657,6 +695,21 @@
       sem.appendChild(b);
     });
     controls.appendChild(sem);
+
+    var uwLabel = h.el('label', 'gpa-control');
+    uwLabel.appendChild(h.el('span', 'gpa-control__label', T('gpa_unweighted_mode')));
+    var uwSel = document.createElement('select');
+    uwSel.className = 'input';
+    [['simple', T('gpa_unweighted_simple')], ['credit', T('gpa_unweighted_credit')]].forEach(function (item) {
+      var o = new Option(item[1], item[0]);
+      if (state.unweightedMode === item[0]) o.selected = true;
+      uwSel.appendChild(o);
+    });
+    uwSel.addEventListener('change', function () {
+      save(Object.assign({}, state, { unweightedMode: uwSel.value }), true);
+    });
+    uwLabel.appendChild(uwSel);
+    controls.appendChild(uwLabel);
     c.appendChild(controls);
 
     var b = h.el('div', 'card__body shsid-gpa');
@@ -667,7 +720,7 @@
     heroMain.appendChild(big);
     heroMain.appendChild(h.el('div', 'gpahero__cap', T('gpa_shsid_weighted')));
     var heroMeta = h.el('div', 'gpahero__meta');
-    heroMeta.appendChild(h.el('span', '', T('gpa_unweighted') + ' · ' + (result.unweightedGPA === null ? '—' : result.unweightedGPA.toFixed(3))));
+    heroMeta.appendChild(h.el('span', '', unweightedLine(result)));
     heroMeta.appendChild(h.el('span', '', T('gpa_semesters_count', { n: result.semesterCount })));
     heroMeta.appendChild(h.el('span', '', T('gpa_schedule_max').replace('{v}', result.maxGPA.gpa === null ? '—' : result.maxGPA.gpa.toFixed(3))));
     heroMain.appendChild(heroMeta);
@@ -838,7 +891,7 @@
       var live = computeState(state);
       big.textContent = live.weightedGPA === null ? '—' : live.weightedGPA.toFixed(3);
       heroMeta.textContent = '';
-      heroMeta.appendChild(h.el('span', '', T('gpa_unweighted') + ' · ' + (live.unweightedGPA === null ? '—' : live.unweightedGPA.toFixed(3))));
+      heroMeta.appendChild(h.el('span', '', unweightedLine(live)));
       heroMeta.appendChild(h.el('span', '', T('gpa_semesters_count', { n: live.semesterCount })));
       heroMeta.appendChild(h.el('span', '', T('gpa_schedule_max').replace('{v}', live.maxGPA.gpa === null ? '—' : live.maxGPA.gpa.toFixed(3))));
       var current = live.semesters[state.activeSemester];

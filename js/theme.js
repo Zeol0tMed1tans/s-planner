@@ -893,6 +893,8 @@
     if (meta) {
       var bg = dark ? '#0b0d13' : '#f5f4f0';
       meta.setAttribute('content', c.surface === 'glass' ? mix(bg, accent, dark ? 0.14 : 0.05) : bg);
+      /* GNOME skin: the status bar matches the header bar. */
+      if (root.getAttribute('data-skin') === 'gnome') meta.setAttribute('content', dark ? '#2e2e32' : '#ffffff');
     }
 
     Theme.current = c;
@@ -913,6 +915,15 @@
     rail: ['--rail-art', '--rail-dim']
   };
 
+  /* Settings sync from other devices, so an art `src` is untrusted input:
+     only an inline base64 image (what Forms.shrinkImage produces) is ever
+     put into a CSS url(). A remote http(s) address would be a tracking
+     beacon, and a quote could break out of url("…"). */
+  Theme.safeArtSrc = function (src) {
+    if (typeof src !== 'string') return '';
+    return /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+\/=]+$/i.test(src) ? src : '';
+  };
+
   Theme.art = function (cfg) {
     var s = cfg && cfg.art !== undefined ? cfg : ((global.Store && global.Store.settings) ? global.Store.settings() : null);
     var a = (s && s.art) || {};
@@ -921,7 +932,7 @@
     Theme.ART_SLOTS.forEach(function (k) {
       var v = a[k] || {};
       var pair = ART_VARS[k];
-      var src = typeof v.src === 'string' ? v.src : '';
+      var src = Theme.safeArtSrc(v.src);
       /* A photograph of the user's own always wins. */
       if (src) {
         root.style.setProperty(pair[0], 'url("' + src + '")');
@@ -975,11 +986,11 @@
     var v = a[slot];
     if (slot === 'banner') {
       if (!v) return true;                       // the default gradient cover
-      if (v.src) return true;
+      if (Theme.safeArtSrc(v.src)) return true;
       return (v.preset || 'liquid') !== 'none';
     }
     if (!v) return false;
-    if (v.src) return true;
+    if (Theme.safeArtSrc(v.src)) return true;
     return !!v.preset && v.preset !== 'none';
   };
 
@@ -987,7 +998,7 @@
   Theme.artIdOf = function (slot) {
     var s = (global.Store && global.Store.settings) ? global.Store.settings() : {};
     var v = ((s && s.art) || {})[slot] || {};
-    if (v.src) return 'photo';
+    if (Theme.safeArtSrc(v.src)) return 'photo';
     return v.preset || (slot === 'banner' ? 'liquid' : 'none');
   };
 

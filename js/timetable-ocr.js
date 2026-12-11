@@ -18,7 +18,9 @@
       var base = new URL('js/vendor/tesseract/', document.baseURI).href;
       return Tesseract.createWorker('eng+chi_sim', 1, {
         workerPath: base + 'worker.min.js',
-        corePath: base + 'tesseract-core-simd-lstm.wasm.js',
+        /* A directory, not a file: tesseract.js then picks the SIMD or the
+           baseline LSTM core for this device (older iOS has no WASM SIMD). */
+        corePath: base.replace(/\/$/, ''),
         langPath: base + 'lang',
         workerBlobURL: false,
         cacheMethod: 'none',
@@ -45,74 +47,28 @@
     });
   }
 
-  /* V9.0 Horizon OCR Pipeline:
-     1. Smart upscaling + auto dark-mode inversion (dark screenshots -> crisp black-on-white).
-     2. O(N) 2D integral-image local illumination normalization (erases phone shadows,
-        glare gradients, and pastel colored timetable cells cleanly!).
-     3. Gentle 3x3 unsharp-mask glyph sharpening for crisp CJK/Latin strokes.
-     4. Fine auto-deskew (-4.5deg..+4.5deg) to straighten tilted camera photos before grid detection. */
-  function estimateDeskewAngle(c) {
-    var sw = Math.min(360, c.width), scale = sw / Math.max(1, c.width);
-    var sh = Math.max(32, Math.round(c.height * scale));
-    var tmp = canvasOf(sw, sh), tctx = tmp.getContext('2d', { willReadFrequently: true });
-    tctx.fillStyle = '#fff'; tctx.fillRect(0, 0, sw, sh);
-    tctx.drawImage(c, 0, 0, sw, sh);
-    var src = tctx.getImageData(0, 0, sw, sh).data;
-    var darkPts = [];
-    for (var y = Math.floor(sh * .06); y < sh * .94; y += 2) {
-      for (var x = Math.floor(sw * .06); x < sw * .94; x += 2) {
-        if (src[(y * sw + x) * 4] < 165) darkPts.push(x - sw * .5, y - sh * .5);
-      }
+  /* WebAssembly fast path (js/core-wasm.js). Returns null when the module is
+     not loaded, so every caller falls back to the JavaScript loops below. */
+  function fast(op, img, a, b) {
+    var core = global.SPCore;
+    if (!core || !core.ready) return null;
+    try {
+      if (op === 'prepare') return core.prepare(img) != null;
+      if (op === 'deskew') return core.deskew(img);
+      var pairs = op === 'hrules' ? core.hrules(img) : core.vrules(img, a, b);
+      var out = [];
+      for (var k = 0; k < pairs.length; k += 2) out.push({ pos: (pairs[k] + pairs[k + 1]) / 2, start: pairs[k], end: pairs[k + 1] });
+      return out;
+    } catch (e) {
+      core.ready = false;
+      return op === 'prepare' ? false : null;
     }
-    if (darkPts.length < 160) return 0;
-    var bins = new Int32Array(sh + 8);
-    function scoreAngle(deg) {
-      bins.fill(0);
-      var r = deg * Math.PI / 180, s = Math.sin(r), co = Math.cos(r), half = sh * .5;
-      for (var i = 0; i < darkPts.length; i += 2) {
-        var ry = Math.round(darkPts[i] * s + darkPts[i + 1] * co + half);
-        if (ry >= 0 && ry < sh) bins[ry]++;
-      }
-      var sum2 = 0;
-      for (var j = 0; j < sh; j++) { var v = bins[j]; sum2 += v * v; }
-      return sum2;
-    }
-    var zeroScore = scoreAngle(0), bestDeg = 0, bestScore = zeroScore;
-    for (var d = -4.5; d <= 4.501; d += 0.75) {
-      var sc = scoreAngle(d);
-      if (sc > bestScore) { bestScore = sc; bestDeg = d; }
-    }
-    for (var f = bestDeg - 0.5; f <= bestDeg + 0.501; f += 0.25) {
-      var sf = scoreAngle(f);
-      if (sf > bestScore) { bestScore = sf; bestDeg = f; }
-    }
-    return (Math.abs(bestDeg) >= 0.45 && bestScore > zeroScore * 1.06) ? bestDeg : 0;
   }
 
-  function deskew(source) {
-    var deg = estimateDeskewAngle(source);
-    if (!deg) return source;
-    var c = canvasOf(source.width, source.height), ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-    ctx.translate(c.width / 2, c.height / 2);
-    ctx.rotate(deg * Math.PI / 180);
-    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(source, -source.width / 2, -source.height / 2);
-    c.__deskewDeg = deg;
-    return c;
-  }
-
-  function prepare(source) {
-    var sw = source.width || source.naturalWidth, sh = source.height || source.naturalHeight;
-    if (!sw || !sh) throw new Error('The image is empty.');
-    var scale = Math.min(2400 / Math.max(sw, sh), Math.sqrt(5000000 / (sw * sh)), 2200 / Math.min(sw, sh));
-    scale = Math.max(0.25, Math.min(scale, 2.5));
-    var w = Math.round(sw * scale), h = Math.round(sh * scale);
-    var c = canvasOf(w, h);
-    var ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
-    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(source, 0, 0, w, h);
-    var image = ctx.getImageData(0, 0, w, h), d = image.data, n = w * h;
+  /* Pixel loops of prepare(), on raw RGBA. build-tools/rust/sp-core/src/lib.rs
+     is a bit-identical port; keep the two in step. */
+  function preparePixels(d, w, h) {
+    var n = w * h;
     var gray = new Float32Array(n), mean = 0, darkBg = 0, i, p;
     for (i = 0, p = 0; p < n; p++, i += 4) {
       var g = d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114;
@@ -161,6 +117,83 @@
         d[o] = d[o + 1] = d[o + 2] = v;
       }
     }
+  }
+
+  function deskewAngle(src, sw, sh) {
+    var darkPts = [];
+    for (var y = Math.floor(sh * .06); y < sh * .94; y += 2) {
+      for (var x = Math.floor(sw * .06); x < sw * .94; x += 2) {
+        if (src[(y * sw + x) * 4] < 165) darkPts.push(x - sw * .5, y - sh * .5);
+      }
+    }
+    if (darkPts.length < 160) return 0;
+    var bins = new Int32Array(sh + 8);
+    function scoreAngle(deg) {
+      bins.fill(0);
+      var r = deg * Math.PI / 180, s = Math.sin(r), co = Math.cos(r), half = sh * .5;
+      for (var i = 0; i < darkPts.length; i += 2) {
+        var ry = Math.round(darkPts[i] * s + darkPts[i + 1] * co + half);
+        if (ry >= 0 && ry < sh) bins[ry]++;
+      }
+      var sum2 = 0;
+      for (var j = 0; j < sh; j++) { var v = bins[j]; sum2 += v * v; }
+      return sum2;
+    }
+    var zeroScore = scoreAngle(0), bestDeg = 0, bestScore = zeroScore;
+    for (var d = -4.5; d <= 4.501; d += 0.75) {
+      var sc = scoreAngle(d);
+      if (sc > bestScore) { bestScore = sc; bestDeg = d; }
+    }
+    for (var f = bestDeg - 0.5; f <= bestDeg + 0.501; f += 0.25) {
+      var sf = scoreAngle(f);
+      if (sf > bestScore) { bestScore = sf; bestDeg = f; }
+    }
+    return (Math.abs(bestDeg) >= 0.45 && bestScore > zeroScore * 1.06) ? bestDeg : 0;
+  }
+
+
+  /* V9.0 Horizon OCR Pipeline:
+     1. Smart upscaling + auto dark-mode inversion (dark screenshots -> crisp black-on-white).
+     2. O(N) 2D integral-image local illumination normalization (erases phone shadows,
+        glare gradients, and pastel colored timetable cells cleanly!).
+     3. Gentle 3x3 unsharp-mask glyph sharpening for crisp CJK/Latin strokes.
+     4. Fine auto-deskew (-4.5deg..+4.5deg) to straighten tilted camera photos before grid detection. */
+  function estimateDeskewAngle(c) {
+    var sw = Math.min(360, c.width), scale = sw / Math.max(1, c.width);
+    var sh = Math.max(32, Math.round(c.height * scale));
+    var tmp = canvasOf(sw, sh), tctx = tmp.getContext('2d', { willReadFrequently: true });
+    tctx.fillStyle = '#fff'; tctx.fillRect(0, 0, sw, sh);
+    tctx.drawImage(c, 0, 0, sw, sh);
+    var img = tctx.getImageData(0, 0, sw, sh);
+    var deg = fast('deskew', img);
+    return deg == null ? deskewAngle(img.data, sw, sh) : deg;
+  }
+
+  function deskew(source) {
+    var deg = estimateDeskewAngle(source);
+    if (!deg) return source;
+    var c = canvasOf(source.width, source.height), ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate(deg * Math.PI / 180);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, -source.width / 2, -source.height / 2);
+    c.__deskewDeg = deg;
+    return c;
+  }
+
+  function prepare(source) {
+    var sw = source.width || source.naturalWidth, sh = source.height || source.naturalHeight;
+    if (!sw || !sh) throw new Error('The image is empty.');
+    var scale = Math.min(2400 / Math.max(sw, sh), Math.sqrt(5000000 / (sw * sh)), 2200 / Math.min(sw, sh));
+    scale = Math.max(0.25, Math.min(scale, 2.5));
+    var w = Math.round(sw * scale), h = Math.round(sh * scale);
+    var c = canvasOf(w, h);
+    var ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(source, 0, 0, w, h);
+    var image = ctx.getImageData(0, 0, w, h);
+    if (!fast('prepare', image)) preparePixels(image.data, w, h);
     ctx.putImageData(image, 0, 0);
     if (source.close) source.close();
     return deskew(c);
@@ -178,7 +211,8 @@
      never clips neighbouring Chinese glyph strokes. */
   function horizontalRules(c) {
     var ctx = c.getContext('2d'), w = c.width, h = c.height;
-    var data = ctx.getImageData(0, 0, w, h).data, spans = [], active = null;
+    var img = ctx.getImageData(0, 0, w, h), data = img.data, spans = fast('hrules', img), active = null;
+    if (!spans) { spans = [];
     for (var y = 0; y < h; y++) {
       var dark = 0;
       for (var x = Math.floor(w * .08); x < w * .95; x += 2) {
@@ -189,6 +223,7 @@
       if (!isRule && active != null) { spans.push({ pos: (active + y - 1) / 2, start: active, end: y - 1 }); active = null; }
     }
     if (active != null) spans.push({ pos: (active + h - 1) / 2, start: active, end: h - 1 });
+    }
     var filtered = spans.filter(function (s, i, all) { return !i || s.pos - all[i - 1].pos > 3; });
     var found = filtered.map(function (s) { return s.pos; });
     found.spans = filtered;
@@ -197,9 +232,14 @@
 
   function verticalRules(c, hLines) {
     var ctx = c.getContext('2d'), w = c.width, h = c.height;
-    var data = ctx.getImageData(0, 0, w, h).data, spans = [], active = null;
-    var top = hLines && hLines.length ? Math.max(0, Math.floor(hLines[0])) : Math.floor(h * .08);
-    var bottom = hLines && hLines.length ? Math.min(h, Math.ceil(hLines[hLines.length - 1])) : Math.floor(h * .95);
+    var img = ctx.getImageData(0, 0, w, h), data = img.data, spans = null, active = null;
+    /* With fewer than two horizontal rules there is no table band to scan:
+       a single rule would make the band one row tall, lying on the rule itself. */
+    var banded = hLines && hLines.length >= 2 && hLines[hLines.length - 1] - hLines[0] >= 20;
+    var top = banded ? Math.max(0, Math.floor(hLines[0])) : Math.floor(h * .08);
+    var bottom = banded ? Math.min(h, Math.ceil(hLines[hLines.length - 1])) : Math.floor(h * .95);
+    spans = fast('vrules', img, top, bottom);
+    if (!spans) { spans = [];
     for (var x = 0; x < w; x++) {
       var dark = 0, total = 0;
       for (var y = top; y < bottom; y += 2) { total++; if (data[(y * w + x) * 4] < 192) dark++; }
@@ -208,6 +248,7 @@
       if (!isRule && active != null) { spans.push({ pos: (active + x - 1) / 2, start: active, end: x - 1 }); active = null; }
     }
     if (active != null) spans.push({ pos: (active + w - 1) / 2, start: active, end: w - 1 });
+    }
     var filtered = spans.filter(function (s, i, all) { return !i || s.pos - all[i - 1].pos > 3; });
     var found = filtered.map(function (s) { return s.pos; });
     found.spans = filtered;
@@ -343,14 +384,14 @@
     return page.rows.length * 24 + page.confidence + Object.keys(days).length * 70;
   }
 
-  async function recogniseCanvas(canvas, progress) {
+  async function recogniseCanvas(canvas, progress, probe) {
     var worker = await loadEngine(progress);
     var hLines = horizontalRules(canvas), vLines = verticalRules(canvas, hLines);
     var readingCanvas = withoutPrintedRules(canvas, hLines, vLines);
     var page = await runPass(worker, readingCanvas, canvas, hLines, vLines, 11);
     /* Adaptive PSM 6 fallback when dense/shaded timetables yield low confidence or sparse cells */
     var expectedMin = hLines.length >= 4 && vLines.length >= 4 ? Math.max(4, Math.floor((hLines.length - 1) * 1.5)) : 4;
-    if (page.confidence < 66 || page.rows.length < expectedMin) {
+    if (!probe && (page.confidence < 66 || page.rows.length < expectedMin)) {
       if (progress) progress({ status: 'refining dense table layout', progress: 0.78 });
       var alt = await runPass(worker, readingCanvas, canvas, hLines, vLines, 6);
       if (passQuality(alt) > passQuality(page)) page = alt;
@@ -375,19 +416,86 @@
     return page.orientationScore;
   }
 
+  /* Which way do the text lines run? Printed text makes the row profile of
+     dark pixels alternate sharply (line, gap, line), while the column profile
+     stays smooth; on a sideways page it is the other way round. Comparing the
+     two profiles' contrast costs one pass over a ~360 px thumbnail and orders
+     the rotations so the right one is usually tried first. It only orders the
+     search: every orientation is still reachable. */
+  function profileContrast(c) {
+    var sw = Math.min(360, c.width), sh = Math.max(16, Math.round(c.height * sw / Math.max(1, c.width)));
+    var t = canvasOf(sw, sh), ctx = t.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, sw, sh); ctx.drawImage(c, 0, 0, sw, sh);
+    var d = ctx.getImageData(0, 0, sw, sh).data, rows = new Float64Array(sh), cols = new Float64Array(sw);
+    for (var y = 0; y < sh; y++) for (var x = 0; x < sw; x++) {
+      if (d[(y * sw + x) * 4] < 150) { rows[y]++; cols[x]++; }
+    }
+    function contrast(p) {
+      var n = p.length, mean = 0, diff = 0, k;
+      for (k = 0; k < n; k++) mean += p[k];
+      mean /= Math.max(1, n);
+      if (!mean) return 0;
+      for (k = 1; k < n; k++) diff += Math.abs(p[k] - p[k - 1]);
+      return diff / (n * mean);
+    }
+    return { rows: contrast(rows), cols: contrast(cols) };
+  }
+
+  function scaled(c, k) {
+    var o = canvasOf(Math.round(c.width * k), Math.round(c.height * k)), ctx = o.getContext('2d');
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(c, 0, 0, o.width, o.height);
+    return o;
+  }
+
+  /* The worker holds the eng+chi_sim models and its WASM heap (tens of MB).
+     Free it a minute after the last recognition. */
+  var idleTimer = null;
+  function releaseLater() {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(function () { idleTimer = null; global.TimetableOCR.close(); }, 60000);
+  }
+
   async function recognize(file, progress) {
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+    try { return await recognizeOnce(file, progress); } finally { releaseLater(); }
+  }
+
+  async function recognizeOnce(file, progress) {
     if (progress) progress({ status: 'enhancing image contrast & alignment', progress: 0.12 });
+    if (global.SPCore) await global.SPCore.load();
     var source = await imageFromFile(file), base = prepare(source);
-    var best = await recogniseCanvas(base, progress), angles = [90, 270, 180];
+    var pc = profileContrast(base);
+    var sideways = pc.cols > pc.rows * 1.15;
+    var order = sideways ? [90, 270, 0, 180] : [0, 180, 90, 270];
+    /* The first guess runs at full resolution. If it is not a convincing
+       timetable, the remaining orientations are only PROBED at half size
+       (about a quarter of the work each), and just the winning probe is read
+       again at full size. Worst case: 2 full reads + 3 probes, instead of
+       4 full reads with a PSM 6 retry each (8). */
+    var best = await recogniseCanvas(order[0] ? rotate(base, order[0]) : base, progress);
+    best.angle = order[0];
     orientationQuality(best);
-    /* Stop as soon as the page has a convincing timetable structure. If the
-       first view is sideways, keep trying rotations; never favour gibberish
-       just because it happened to occupy more parser rows. */
-    for (var i = 0; i < angles.length && !best.orientationReliable; i++) {
-      if (progress) progress({ status: 'checking orientation', progress: .25 * (i + 1) });
-      var candidate = await recogniseCanvas(rotate(base, angles[i]), progress);
-      orientationQuality(candidate);
-      if (candidate.orientationScore > best.orientationScore) best = candidate;
+    if (!best.orientationReliable) {
+      var probeScale = Math.min(base.width, base.height) >= 1400 ? 0.5 : 1;
+      var top = null;
+      for (var i = 1; i < order.length; i++) {
+        if (progress) progress({ status: 'checking orientation', progress: .25 + .15 * i });
+        var view = rotate(base, order[i]);
+        var probe = await recogniseCanvas(probeScale < 1 ? scaled(view, probeScale) : view, progress, true);
+        probe.angle = order[i]; probe.view = view;
+        orientationQuality(probe);
+        if (!top || probe.orientationScore > top.orientationScore) top = probe;
+        if (probe.orientationReliable) break;
+      }
+      /* Compare like with like: the full-size first read is scored against the
+         probe re-read at full size, never against the probe itself. */
+      if (top && top.orientationScore > best.orientationScore * (probeScale < 1 ? 0.75 : 1)) {
+        var full = probeScale < 1 ? await recogniseCanvas(top.view, progress) : top;
+        full.angle = top.angle;
+        orientationQuality(full);
+        if (full.orientationScore > best.orientationScore) best = full;
+      }
     }
     if (!best.rows.length) {
       var e = new Error('No reliable timetable cells were found. Try a sharper, upright photo, or use the editable grid.'); e.noGrid = true; throw e;
@@ -396,6 +504,8 @@
   }
 
   global.TimetableOCR = {
+    /* Pure pixel kernels, exported for build-tools/test-wasm.mjs. */
+    kernels: { preparePixels: preparePixels, deskewAngle: deskewAngle },
     recognize: recognize,
     recogniseCanvas: recogniseCanvas,
     prepare: prepare,
@@ -405,6 +515,12 @@
     verticalRules: verticalRules,
     withoutPrintedRules: withoutPrintedRules,
     repairOcrToken: repairOcrToken,
-    close: function () { return enginePromise ? enginePromise.then(function (w) { enginePromise = null; return w.terminate(); }) : Promise.resolve(); }
+    close: function () {
+      if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+      var p = enginePromise;
+      enginePromise = null;
+      return p ? p.then(function (w) { return w.terminate(); }, function () {}) : Promise.resolve();
+    },
+    profileContrast: profileContrast
   };
 })(window);

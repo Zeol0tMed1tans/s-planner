@@ -14,7 +14,7 @@
    new icon. Activate deletes every cache whose name is not the current pair, so
    the bump is what forces a clean re-precache instead of relying on the
    network-first path to refresh each file one by one. */
-var VERSION = 'sp-v900-111';
+var VERSION = 'sp-v910-20261210116';
 var SHELL_CACHE = VERSION + '-shell';
 var RUNTIME_CACHE = VERSION + '-runtime';
 var IN_FLIGHT = {};
@@ -115,12 +115,68 @@ function offlineAsset() {
   return new Response('', { status: 504, statusText: 'offline' });
 }
 
+/* Every cache read is scoped to THIS worker's two buckets. The global
+   caches.match() searches every bucket on the origin, so a bucket left behind
+   by an older build (activate has not run yet because this worker's successor
+   is still waiting, or page code wrote into a stale bucket name) could answer
+   with an old build's index.html or bundle: the app then "degraded" to an old
+   version. Resolves to undefined on a miss, never rejects. */
+function matchCurrent(key) {
+  return caches.open(SHELL_CACHE).then(function (c) { return c.match(key); })
+    .then(function (hit) {
+      return hit || caches.open(RUNTIME_CACHE).then(function (c) { return c.match(key); });
+    })
+    .catch(function () { return undefined; });
+}
+
+/* The ?v= build a request asks for, or ''. */
+function buildOf(url) {
+  try { return new URL(url, self.location.href).searchParams.get('v') || ''; } catch (e) { return ''; }
+}
+
+/* The unversioned copy of a versioned asset carries the build it came from,
+   so an offline fallback can never pair one build's index.html with another
+   build's bundle. */
+function tagBuild(res, build) {
+  try {
+    var headers = new Headers(res.headers);
+    headers.set('X-SP-Build', build);
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: headers });
+  } catch (e) { return null; }
+}
+function sameBuild(hit, build) {
+  return !!(hit && build && hit.headers && hit.headers.get('X-SP-Build') === build);
+}
+
+/* Store one shell file, without letting one slow or failed file block the
+   rest. Versioned URLs are stored under both keys, like the fetch handler. */
+function precacheOne(cache, rel) {
+  var abs = new URL(rel, self.location.href);
+  var build = abs.searchParams.get('v') || '';
+  var kind = /\.js$/i.test(abs.pathname) ? 'js' : /\.css$/i.test(abs.pathname) ? 'css' :
+    /\.html?$/i.test(abs.pathname) || /\/$/.test(abs.pathname) ? 'html' : 'bin';
+  var timer = null;
+  var timeout = new Promise(function (resolve) { timer = setTimeout(resolve, 20000); });
+  var work = fetch(accessUrl(abs.href), build ? {} : { cache: 'no-cache' }).then(function (res) {
+    var clean = cleanResponse(res);
+    if (!validResponse(clean, kind)) return null;
+    if (!build) return cache.put(abs.href, clean);
+    var tagged = tagBuild(clean.clone(), build);
+    return Promise.all([
+      cache.put(abs.href, clean),
+      tagged ? cache.put(abs.origin + abs.pathname, tagged) : null
+    ]);
+  }).catch(function () { /* offline or missing: the fetch handler fills it later */ });
+  return Promise.race([work, timeout]).then(function () { clearTimeout(timer); });
+}
+
 var SHELL = [
   './',
   'index.html',
   'manifest.webmanifest',
   'css/app.min.css',
   'css/app.css',
+  'css/gnome.min.css',
   'js/build.js',
   'js/halcyon-bundle.js',
   'folio/folio-bundle.js',
@@ -154,6 +210,9 @@ var SHELL = [
 
   'js/transfer.js',
   'js/app.js',
+  'js/timetable-ocr.js',
+  'wasm/sp_core.wasm',
+  'wasm/sp_core.simd.wasm',
   'icons/icon.svg',
   'icons/favicon.svg',
   'icons/icon-192.png'
@@ -184,8 +243,39 @@ self.addEventListener('install', function (event) {
          into SHELL_CACHE cleanly on first fetch or sequential idle warm-up. */
       return fetch(accessUrl('index.html'), { cache: 'no-cache' }).then(function (res) {
         var clean = cleanResponse(res);
-        if (validResponse(clean, 'html')) return cache.put('index.html', clean);
-      }).catch(function () { /* offline install — keep going */ });
+        if (!validResponse(clean, 'html')) return null;
+        return clean.clone().text().then(function (html) {
+          return cache.put('index.html', clean).then(function () { return html; });
+        });
+      }).catch(function () { return null; /* offline install — keep going */ }).then(function (html) {
+        /* The files this index.html boots from, with their exact ?v= stamps,
+           are what an offline launch needs. Without them, the first launch
+           after Update now (which runs without a worker) had no bundle in the
+           cache, and an offline start showed nothing. One file at a time, so
+           this never competes with the page the way 34 parallel downloads
+           did; the browser HTTP cache answers most of them. */
+        var refs = [];
+        String(html || '').replace(/(?:src|href)=["']((?:js|css)\/[^"'?#]+\?v=[^"'#]+)["']/g, function (m, rel) {
+          rel = rel.replace(/&amp;/g, '&');
+          if (refs.indexOf(rel) < 0) refs.push(rel);
+          return m;
+        });
+        /* Plus the Notes bundle the shell loads with the same stamp, and the
+           small manifest/icon files. The individual js/*.js sources stay out:
+           the bundle already contains them. Notes Galaxy assets keep their
+           own warm-up. */
+        var stamp = '';
+        refs.some(function (r) { stamp = buildOf(r); return !!stamp; });
+        if (stamp) refs.push('folio/folio-bundle.js?v=' + encodeURIComponent(stamp));
+        var rest = SHELL.filter(function (rel) {
+          return rel === 'manifest.webmanifest' || /^icons\//.test(rel);
+        });
+        var chain = Promise.resolve();
+        refs.concat(rest).forEach(function (rel) {
+          chain = chain.then(function () { return precacheOne(cache, rel); });
+        });
+        return chain;
+      });
     })
     /* Deliberately NO skipWaiting() here.
        A worker left in `waiting` signals that a newer build is ready; app.js
@@ -207,6 +297,7 @@ self.addEventListener('activate', function (event) {
 self.addEventListener('message', function (event) {
   var data = event.data || {};
   if (data.type === 'SKIP_WAITING') self.skipWaiting();
+  if (data.type === 'GET_VERSION' && event.ports && event.ports[0]) event.ports[0].postMessage({ version: VERSION });
   if (data.type === 'CLEAR_CACHE') {
     event.waitUntil(caches.keys().then(function (keys) {
       return Promise.all(keys.map(function (k) { return caches.delete(k); }));
@@ -260,7 +351,7 @@ self.addEventListener('fetch', function (event) {
               return fetchDeduped('folio/galaxy.html', req, 'html');
             });
           }).catch(function () {
-            return caches.match('folio/galaxy.html').then(function (hit) {
+            return matchCurrent('folio/galaxy.html').then(function (hit) {
               return (hit && validResponse(hit, 'html')) ? hit : offlinePage();
             });
           })
@@ -269,12 +360,15 @@ self.addEventListener('fetch', function (event) {
       }
       event.respondWith(
         fetch(accessRequest(req)).then(function (res) {
-          var copy = res.clone();
-          caches.open(SHELL_CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
+          /* Never store an error page as the offline copy of a document. */
+          if (res && res.ok) {
+            var copy = res.clone();
+            caches.open(SHELL_CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
+          }
           return res;
         }).catch(function () {
-          return caches.match(req).then(function (hit) {
-            return hit || caches.match(url.origin + url.pathname);
+          return matchCurrent(req).then(function (hit) {
+            return hit || matchCurrent(url.origin + url.pathname);
           }).then(function (hit) {
             return hit || offlinePage();
           });
@@ -286,14 +380,14 @@ self.addEventListener('fetch', function (event) {
     if (url.searchParams.has('u')) {
       event.respondWith(
         fetch(accessRequest(req), { cache: 'no-store' }).then(function (res) {
-          if (res && res.ok) {
+          if (validResponse(res, 'html')) {
             var copy = res.clone();
             caches.open(SHELL_CACHE).then(function (c) { c.put('index.html', copy); }).catch(function () {});
           }
           return res;
         }).catch(function () {
           return caches.open(SHELL_CACHE).then(function (c) { return c.match('index.html'); })
-            .then(function (hit) { return hit || caches.match('index.html') || offlinePage(); });
+            .then(function (hit) { return hit || offlinePage(); });
         })
       );
       return;
@@ -311,10 +405,10 @@ self.addEventListener('fetch', function (event) {
           });
         });
       }).catch(function () {
-        return caches.match(req).then(function (hit) {
-          return hit || caches.match('index.html');
+        return matchCurrent(req).then(function (hit) {
+          return hit || matchCurrent('index.html');
         }).then(function (hit) {
-          return hit || caches.match('./');
+          return hit || matchCurrent('./');
         }).then(function (hit) {
           /* The one case that used to be fatal: nothing cached, no network.
              Give the user the offline page, never a null response. */
@@ -341,7 +435,7 @@ self.addEventListener('fetch', function (event) {
             return fetchDeduped('folio/galaxy-engine.js', req, 'js');
           });
         }).catch(function () {
-          return caches.match('folio/galaxy-engine.js').then(function (hit) {
+          return matchCurrent('folio/galaxy-engine.js').then(function (hit) {
             return (hit && validResponse(hit, 'js')) ? hit : offlineAsset();
           });
         })
@@ -356,7 +450,7 @@ self.addEventListener('fetch', function (event) {
             return fetchDeduped('folio/andromeda-m31.bin', req, 'bin');
           });
         }).catch(function () {
-          return caches.match('folio/andromeda-m31.bin').then(function (hit) {
+          return matchCurrent('folio/andromeda-m31.bin').then(function (hit) {
             return (hit && validResponse(hit, 'bin')) ? hit : offlineAsset();
           });
         })
@@ -369,19 +463,23 @@ self.addEventListener('fetch', function (event) {
         caches.open(SHELL_CACHE).then(function (cache) {
           return cache.match(req).then(function (hit) {
             if (hit && validResponse(hit, assetKind)) return hit;
+            var wantBuild = buildOf(req.url);
             return fetch(accessRequest(req)).then(function (res) {
               if (validResponse(res, assetKind)) {
                 var copy1 = res.clone();
-                var copy2 = res.clone();
+                var copy2 = tagBuild(res.clone(), wantBuild);
                 cache.put(req, copy1).catch(function () {});
-                cache.put(url.origin + url.pathname, copy2).catch(function () {});
+                if (copy2) cache.put(url.origin + url.pathname, copy2).catch(function () {});
               }
               return res;
             }).catch(function () {
-              return cache.match(url.origin + url.pathname).then(function (h2) {
-                return h2 || caches.match(url.origin + url.pathname);
-              }).then(function (h2) {
-                return h2 || new Response('', { status: 504, statusText: 'offline' });
+              /* Offline. The unversioned copy is used only when it is the
+                 same build this page asked for: a different build's bundle
+                 under a newer (or older) index.html is how a device ends up
+                 running mixed or old code. */
+              return matchCurrent(url.origin + url.pathname).then(function (h2) {
+                return (sameBuild(h2, wantBuild) && validResponse(h2, assetKind))
+                  ? h2 : new Response('', { status: 504, statusText: 'offline' });
               });
             });
           });
@@ -400,9 +498,9 @@ self.addEventListener('fetch', function (event) {
         /* Offline. The assets are precached WITHOUT the ?v= build stamp, so
            fall back to the unversioned entry before giving up — otherwise
            cache-busting would silently cost us offline support. */
-        return caches.match(req).then(function (hit) {
+        return matchCurrent(req).then(function (hit) {
           if (hit) return hit;
-          return caches.match(url.origin + url.pathname);
+          return matchCurrent(url.origin + url.pathname);
         }).then(function (hit) {
           return hit || new Response('', { status: 504, statusText: 'offline' });
         });
@@ -413,7 +511,7 @@ self.addEventListener('fetch', function (event) {
 
   /* 4. Cross-origin (the CDN SDK): cache first, refresh behind. */
   event.respondWith(
-    caches.match(req).then(function (hit) {
+    matchCurrent(req).then(function (hit) {
       var network = fetch(accessRequest(req)).then(function (res) {
         if (res && (res.ok || res.type === 'opaque')) {
           var copy = res.clone();

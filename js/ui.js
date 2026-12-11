@@ -173,9 +173,13 @@
       if ((opts.actions || []).length) panel.appendChild(actions);
 
       var settled = false;
+      /* Remember what had focus so keyboard users land back on it, not on
+         <body> where the next key would be read as a page shortcut. */
+      var opener = document.activeElement;
       function closeFn(value) {
         if (settled) return;
         settled = true;
+        var wasTop = openStack[openStack.length - 1] === closeFn;
         openStack = openStack.filter(function (x) { return x !== closeFn; });
         backdrop.classList.remove('is-in');
         panel.classList.remove('is-in');
@@ -185,13 +189,37 @@
         }, 240);
         document.removeEventListener('keydown', onKey);
         if (!openStack.length) document.body.classList.remove('is-locked');
+        if (wasTop && opener && opener !== document.body && opener.isConnected && opener.focus) {
+          try { opener.focus({ preventScroll: true }); } catch (e) {}
+        }
         resolve(value === undefined ? null : value);
+        if (!openStack.length && typeof UI.onDialogsClosed === 'function') {
+          try { UI.onDialogsClosed(); } catch (e) {}
+        }
+      }
+
+      function focusables() {
+        return Array.prototype.filter.call(panel.querySelectorAll(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'), function (n) {
+          return !n.disabled && n.getAttribute('tabindex') !== '-1' && n.type !== 'hidden' &&
+            (n.offsetWidth || n.offsetHeight || n.getClientRects().length);
+        });
       }
 
       function onKey(e) {
-        if (e.key === 'Escape' && openStack[openStack.length - 1] === closeFn) {
+        if (openStack[openStack.length - 1] !== closeFn) return;
+        if (e.key === 'Escape') {
           e.stopPropagation();
           closeFn(null);
+        } else if (e.key === 'Tab') {
+          /* Keep Tab inside the top dialog (aria-modal promises this). */
+          var list = focusables();
+          if (!list.length) { e.preventDefault(); return; }
+          var first = list[0], last = list[list.length - 1];
+          var act = document.activeElement;
+          if (!panel.contains(act)) { e.preventDefault(); first.focus(); }
+          else if (e.shiftKey && act === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && act === last) { e.preventDefault(); first.focus(); }
         }
       }
 
@@ -206,6 +234,7 @@
       openStack.push(closeFn);
       document.body.classList.add('is-locked');
       document.addEventListener('keydown', onKey);
+      if (typeof UI.onDialogOpen === 'function') { try { UI.onDialogOpen(); } catch (e) {} }
 
       requestAnimationFrame(function () {
         backdrop.classList.add('is-in');
@@ -319,7 +348,7 @@
     opts = opts || {};
     var el = document.createElement('span');
     el.className = 'lbadge ' + UI.letterClass(letter) + (opts.large ? ' lbadge--lg' : '');
-    el.textContent = letter || '—';
+    el.textContent = letter || (global.I18N.skin() ? T('gn_none') : '—');
     if (opts.title) el.title = opts.title;
     return el;
   };
@@ -385,7 +414,7 @@
     return d;
   };
 
-  UI.empty = function (text, actionLabel, onAction) {
+  UI.empty = function (text, actionLabel, onAction, desc) {
     var d = document.createElement('div');
     d.className = 'empty';
     d.innerHTML = '<div class="empty__icon" aria-hidden="true">' +
@@ -394,6 +423,14 @@
     var p = document.createElement('p');
     p.textContent = text;
     d.appendChild(p);
+    /* Optional one-line description under the title (GNOME status page). */
+    if (desc) {
+      var dd = document.createElement('div');
+      dd.className = 'empty__desc';
+      dd.style.opacity = '.55';
+      dd.textContent = desc;
+      d.appendChild(dd);
+    }
     if (actionLabel) {
       var b = document.createElement('button');
       b.type = 'button';
@@ -475,11 +512,23 @@
   };
 
   /* ------------------------------------------------------------------ */
+  /* The short-height test exists for landscape phones. An on-screen keyboard
+     on a landscape tablet also shrinks the viewport below 500px, so while a
+     text field has focus the height result is frozen at its last value;
+     otherwise the layout flipped to mobile mid-typing. */
+  var lastShortHeight = null;
+  function editingText() {
+    var a = document.activeElement;
+    return !!(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName || '') || a.isContentEditable));
+  }
   UI.isMobile = function () {
     var mode = global.Store ? global.Store.settings().uiMode : 'auto';
     if (mode === 'mobile') return true;
     if (mode === 'desktop') return false;
-    return window.matchMedia('(max-width: 760px)').matches || window.matchMedia('(max-height: 499px)').matches;
+    if (window.matchMedia('(max-width: 760px)').matches) return true;
+    var short = window.matchMedia('(max-height: 499px)').matches;
+    if (lastShortHeight === null || !editingText()) lastShortHeight = short;
+    return lastShortHeight;
   };
 
   UI.isTouch = function () {
@@ -488,6 +537,16 @@
 
   UI.closeAll = function () {
     openStack.slice().forEach(function (fn) { fn(null); });
+  };
+
+  /* Number of open dialogs; used by page shortcuts and the back button. */
+  UI.openCount = function () { return openStack.length; };
+  UI.isOpen = function () { return openStack.length > 0; };
+  /* Close only the top dialog (the back button does this). */
+  UI.closeTop = function () {
+    var top = openStack[openStack.length - 1];
+    if (top) top(null);
+    return !!top;
   };
 
   global.UI = UI;

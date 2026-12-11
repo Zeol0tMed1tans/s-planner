@@ -164,7 +164,7 @@
       color_surface: 'Surface',
       color_paper: 'Paper',
       color_glass: 'Liquid Glass',
-      color_glass_hint: 'Rounded translucent 3D panes with reflections, depth and a lit edge — the app-wide liquid-glass theme.',
+      color_glass_hint: 'Rounded translucent 3D panes with reflections, depth and a lit edge.',
       color_preview: 'Preview',
       color_cobalt: 'Cobalt',
       color_ocean: 'Ocean',
@@ -218,7 +218,7 @@
       xfer_refresh: 'Refresh',
       xfer_no_code: 'Pair your devices first — the station uses the same code as sync.',
       xfer_offline: 'The relay is not reachable right now.',
-      xfer_note: 'Files belong to this code alone and are never listed publicly. Delete them once the other device has them — the station is a courier, not a drive.',
+      xfer_note: 'Files belong to this code alone and are never listed publicly. Delete them once the other device has them.',
       cover_aurora: 'Aurora',
       cover_mesh: 'Mesh',
       cover_deep: 'Deep',
@@ -241,7 +241,7 @@
       design_atlas: 'Plain paper',
       design_applied: 'Design applied',
       glass_title: 'Glass Studio',
-      glass_hint: 'Sculpt every optical property of Liquid Glass in real time — 6 material presets, 12 live sliders, light angle, prism edge, frost grain & saved looks.',
+      glass_hint: 'Adjust the glass: material presets, a slider for each property, light angle, edge and frost. Looks can be saved.',
       glass_clear: 'Clear',
       glass_frosted: 'Frosted',
       glass_deep: 'Deep',
@@ -303,7 +303,7 @@
       diy_saved: 'Picture saved',
       diy_removed: 'Picture removed',
       banner_today: 'Today',
-      cal_nothing_today: 'Nothing due today or tomorrow — enjoy it.',
+      cal_nothing_today: 'Nothing due today or tomorrow.',
       banner_due: '{n} tasks due today',
       banner_due_one: '{n} task due today',
       banner_due_other: '{n} tasks due today',
@@ -334,7 +334,7 @@
       update_ready_generic: 'A new version is ready',
       update_now: 'Update now',
       update_later: 'Later',
-      update_snoozed: 'Fine — we will ask again next time you open the app.',
+      update_snoozed: 'We will ask again next time you open the app.',
       update_safe: 'Your homework, grades and settings are kept.',
       sync_start_failed: 'Sync could not reach the server just now — what you see is the on-device copy. It will retry on its own as soon as the network is back.',
       update_checking: 'Updating…',
@@ -403,7 +403,7 @@
       hw_mark_done: 'Mark finished',
       hw_reopen: 'Reopen',
       hw_done_on: 'Finished',
-      hw_none: 'No homework here. Enjoy the quiet.',
+      hw_none: 'No homework here.',
       hw_overdue: 'Overdue',
       hw_due_today: 'Due today',
       hw_due_tomorrow: 'Due tomorrow',
@@ -452,6 +452,7 @@
       /* calendar */
       cal_today_btn: 'Today',
       cal_events: 'Events & Quizzes',
+      cal_day_all: 'Homework, Events and Quizzes',
       cal_new_event: 'New event',
       cal_new_homework: 'New homework',
       cal_add: 'Add',
@@ -627,6 +628,9 @@
       gpa_schedule: 'Schedule',
       gpa_semester_1: 'Semester 1',
       gpa_semester_2: 'Semester 2',
+      gpa_unweighted_mode: 'Unweighted GPA',
+      gpa_unweighted_simple: 'By course',
+      gpa_unweighted_credit: 'By credit',
       gpa_course_slot: 'Course',
       gpa_choose_course: 'Choose course',
       gpa_score: 'Score',
@@ -663,8 +667,8 @@
       grades_target: 'Target average',
       grades_need: 'You need',
       grades_on_next: 'on the next',
-      grades_impossible: 'Not reachable in one task — aim higher over several.',
-      grades_reached: 'Already above target — keep it up.',
+      grades_impossible: 'Not reachable in one task.',
+      grades_reached: 'Already above target.',
       /* calculator */
       calc: 'Calculator',
       calc_sci: 'Scientific',
@@ -918,6 +922,13 @@
       /* toasts */
       toast_saved: 'Saved',
       toast_deleted: 'Deleted',
+      confirm_delete_item: 'Delete “{name}”? It is also removed on your other paired devices.',
+      confirm_delete_subject: 'Delete the subject “{name}”? Its homework and lessons are kept without a subject. A restore point is saved first (Settings → Data).',
+      edit_record_gone: 'This item was deleted on another device while you were editing. Save your version as a new copy?',
+      ev_end_before_start: 'The end date is before the start date.',
+      fin_exam_modes_hint: 'Choose Letter to record only the letter grade, or Number to enter the score; the letter then follows from the number.',
+      banner_due_soon: '{n} due in the next {d} days',
+      nav_menu: 'Menu',
       toast_added: 'Added',
       toast_undone: 'Undone',
       toast_copied: 'Copied',
@@ -1114,7 +1125,7 @@
       color_surface: '表面',
       color_paper: '纸感',
       color_glass: '液态玻璃',
-      color_glass_hint: '圆润的半透明 3D 面板，具有反射、层次与高光边缘——全应用统一的液态玻璃主题。',
+      color_glass_hint: '圆润的半透明 3D 面板，具有反射、层次与高光边缘。',
       color_preview: '预览',
       color_cobalt: '钴蓝',
       color_ocean: '海蓝',
@@ -1166,7 +1177,7 @@
       xfer_refresh: '刷新',
       xfer_no_code: '先配对你的设备——中转站和同步用同一个代码。',
       xfer_offline: '暂时连不上中转服务器。',
-      xfer_note: '文件只属于这个代码，不会公开列出。另一台设备收到后请删掉——中转站是快递，不是网盘。',
+      xfer_note: '文件只属于这个代码，不会公开列出。另一台设备收到后请删除。',
       cover_aurora: '极光',
       cover_mesh: '网格',
       cover_deep: '深色',
@@ -1189,7 +1200,7 @@
       design_atlas: '纯纸面',
       design_applied: '已应用设计',
       glass_title: '液态玻璃工坊',
-      glass_hint: '全方位自由雕刻液态玻璃的每一项光学质感——6 款材质预设、12 项实时滑杆、光线角度、棱镜光边、磨砂纹理与自定义配方保存。',
+      glass_hint: '调整玻璃效果：材质预设、各项参数滑杆、光线角度、光边与磨砂，可保存为配方。',
       glass_clear: '清透',
       glass_frosted: '雾面',
       glass_deep: '深邃',
@@ -1251,7 +1262,7 @@
       diy_saved: '图片已保存',
       diy_removed: '图片已移除',
       banner_today: '今天',
-      cal_nothing_today: '今明两天没有待办——好好享受。',
+      cal_nothing_today: '今明两天没有待办。',
       banner_due: '今天有 {n} 项作业',
       banner_due_one: '今天有 {n} 项作业',
       banner_due_other: '今天有 {n} 项作业',
@@ -1277,7 +1288,7 @@
       update_ready_generic: '有新版本可用',
       update_now: '立即更新',
       update_later: '稍后',
-      update_snoozed: '好的，下次打开应用时再提醒你。',
+      update_snoozed: '下次打开应用时再提醒你。',
       update_safe: '作业、成绩和设置都会保留。',
       sync_start_failed: '启动时暂时无法连接同步服务器——当前显示的是本机副本，网络恢复后会自动重试。',
       update_checking: '正在更新…',
@@ -1341,7 +1352,7 @@
       hw_mark_done: '标记为已完成',
       hw_reopen: '重新打开',
       hw_done_on: '完成于',
-      hw_none: '这里没有作业，享受片刻安静。',
+      hw_none: '这里没有作业。',
       hw_overdue: '已逾期',
       hw_due_today: '今天截止',
       hw_due_tomorrow: '明天截止',
@@ -1386,6 +1397,7 @@
       pr_u: '紧急',
       cal_today_btn: '今天',
       cal_events: '活动与测验',
+      cal_day_all: '作业、活动与测验',
       cal_new_event: '新建活动',
       cal_new_homework: '新建作业',
       cal_add: '新建',
@@ -1554,6 +1566,9 @@
       gpa_schedule: '课程组合',
       gpa_semester_1: '第一学期',
       gpa_semester_2: '第二学期',
+      gpa_unweighted_mode: '不加权 GPA',
+      gpa_unweighted_simple: '按科目平均',
+      gpa_unweighted_credit: '按学分加权',
       gpa_course_slot: '课程',
       gpa_choose_course: '选择课程',
       gpa_score: '成绩',
@@ -1590,8 +1605,8 @@
       grades_target: '目标平均分',
       grades_need: '你需要',
       grades_on_next: '在下一项中拿到',
-      grades_impossible: '单次无法达成——需要在多次中逐步提升。',
-      grades_reached: '已经高于目标，继续保持。',
+      grades_impossible: '单次无法达成。',
+      grades_reached: '已经高于目标。',
       calc: '计算器',
       calc_sci: '科学计算',
       calc_casio: 'fx-999 模式',
@@ -1831,6 +1846,13 @@
       toast_migrated: '旧版本的数据已完整保留——共更新 {n} 条记录。',
       toast_saved: '已保存',
       toast_deleted: '已删除',
+      confirm_delete_item: '删除“{name}”？已配对的其他设备上也会一并删除。',
+      confirm_delete_subject: '删除科目“{name}”？相关作业和课程会保留，但不再属于任何科目。删除前会先保存一个恢复点（设置 → 数据）。',
+      edit_record_gone: '你编辑期间，这一项已在另一台设备上被删除。要把你的版本另存为新的一项吗？',
+      ev_end_before_start: '结束日期早于开始日期。',
+      fin_exam_modes_hint: '选“等级制”只记录等级；选“数字制”输入分数，等级会根据分数自动换算。',
+      banner_due_soon: '{d} 天内还有 {n} 项',
+      nav_menu: '菜单',
       toast_added: '已添加',
       toast_undone: '已撤销',
       toast_copied: '已复制',
@@ -1926,6 +1948,10 @@
       sync_enter_code: 'Enter a pairing code',
       sync_link_device: 'Link this device',
       sync_pair_ok: 'This device is linked',
+      pair_link_title: 'Link this device?',
+      pair_link_body: 'This link connects the device to sync room {code}. Every planner record on this device will be sent to {host}.',
+      pair_link_replace: 'This device is already linked to {current}. That link will be replaced and all data here uploaded to the new room.',
+      pair_link_accept: 'Link device',
       sync_pair_fail: 'Could not link: {msg}',
       sync_err_status: 'The server at {host} answered {status} — this copy of the app is running from an old address. Open the current link instead.',
       sync_err_notrelay: '{host} is not an S-Planner sync server.',
@@ -1960,7 +1986,7 @@
       dev_default_tablet: 'Tablet',
       dev_default_computer: 'Computer',
       dev_default_device: 'This device',
-      author_name: 'Sam Jiang \u00b7 Author & Developer',
+      authors_and: 'and',
       sync_devices_count: '{n} of {max} devices',
       sync_devices_unknown: 'The device list could not be read. Press Refresh, or check your connection.',
       sync_device_this: 'this device',
@@ -1991,6 +2017,10 @@
       sync_enter_code: '输入配对码',
       sync_link_device: '连接这台设备',
       sync_pair_ok: '本设备已连接',
+      pair_link_title: '要连接此设备吗？',
+      pair_link_body: '此链接会把本设备连接到同步房间 {code}。本设备上的所有计划数据都会发送到 {host}。',
+      pair_link_replace: '本设备已连接到 {current}。该连接将被替换，这里的所有数据都会上传到新房间。',
+      pair_link_accept: '连接设备',
       sync_pair_fail: '连接失败：{msg}',
       sync_err_status: '服务器 {host} 返回 {status}——这个 App 正在使用旧地址，请改用最新的链接。',
       sync_err_notrelay: '{host} 不是 S-Planner 的同步服务器。',
@@ -2021,7 +2051,7 @@
       dev_default_tablet: '平板',
       dev_default_computer: '电脑',
       dev_default_device: '本设备',
-      author_name: 'Sam Jiang · 作者与开发者',
+      authors_and: '和',
       sync_devices_count: '{n} / {max} 台设备',
       sync_devices_unknown: '无法读取设备列表。请点「刷新」，或检查网络。',
       sync_device_this: '本设备',
@@ -2052,6 +2082,175 @@
     Object.keys(SYNC_DICT[lang]).forEach(function (k) { DICT[lang][k] = SYNC_DICT[lang][k]; });
   });
 
+  /* GNOME skin copy. Consulted first by t() while <html data-skin="gnome">
+     is set, and never otherwise, so the original wording above stays the
+     default. Plain HIG register: no dashes, no middle dots, no arrows, no
+     exclamation marks, no capitals for emphasis; header capitalization for
+     titles and buttons, sentence case for everything else, and no trailing
+     period on labels and descriptions. */
+  var DICT_GNOME = {
+    en: {
+      confirm_delete_subject: 'Delete the subject “{name}”? Its homework and lessons are kept without a subject. A restore point is saved first, in Settings, Data',
+      sync_err_status: 'The server at {host} answered {status}. This copy of the app is running from an old address; open the current link instead',
+      sync_link_copied: 'Pairing link copied. Open it on your other device',
+      sync_unpair_confirm: 'Unpair this device? Syncing stops here. Your data stays on this device and is never deleted, and you can pair again at any time',
+      sync_device_remove_confirm: 'Remove {name} from this pairing? Its own data is not touched. It stops syncing until it is linked again with the code',
+      folio: 'Notes',
+      tt_hours_unknown: 'Lessons without period times are not counted in 课时 until the times are set',
+      color_no_bw: 'White and black are not available. Choose a colour',
+      xfer_no_code: 'Pair your devices first. The station uses the same code as sync',
+      updates_uptodate: 'Up to date: {v}',
+      update_snoozed: 'Update postponed until next launch',
+      sync_start_failed: 'Sync server unreachable. Showing the copy on this device; it retries automatically',
+      timetable_hint: 'Set the lesson times, then fill in the grid. Due dates are worked out from it',
+      fin_note_title: 'Counts work from 8 October 2026 (2026 S1 G9) onward',
+      fin_note_short: '2026 S1 G9, after National Day',
+      fin_letter_only_hint: 'Midterm and final exams take a letter grade or a number',
+      lv_ask_body: '{n} records have only a letter grade. Choose the number each letter counts as in the number average',
+      subject_duplicate: 'A subject with this name already exists',
+      raw_gpa_title: 'Raw GPA Score',
+      raw_gpa_partial: 'Only {n} of {t} weight has marks, so this is a projection',
+      raw_gpa_score: 'Raw GPA score',
+      raw_gpa_not_counted_full: 'Not counted: weight is 0',
+      gpa_disclaimer: 'Estimate only, not the official SHSID calculation. Check results against your transcript',
+      calc_table_hint: 'Type an expression in x, then set the range',
+      flash_empty: 'Add a card or create cards from a note',
+      sync_offline: 'Offline. Changes upload when the connection is back',
+      about_storage: 'Data is stored in this app on your device and, once you pair another device, in the private sync room those devices share. Nothing is shared with anyone else, and there is no account',
+      upd_data_safe: 'Updates never change homework, marks, subjects or the timetable',
+      upd_reloading: 'Installing update…',
+      toast_migrated: '{n} records updated from an older version',
+      toast_migrated_one: '{n} record updated from an older version',
+      toast_migrated_other: '{n} records updated from an older version',
+      quick_add: 'New Task',
+      set_week_start: 'Week Starts on Monday',
+      /* header capitalization */
+      tt_title: 'Weekly Timetable',
+      changelog: 'Release Notes',
+      updates_check: 'Check Now',
+      upd_check: 'Check Now',
+      add_period: 'Add Period',
+      homework_new: 'New Task',
+      hw_from_class: 'Today’s Classes',
+      hw_tomorrow_class: 'Tomorrow’s Classes',
+      finished: 'Finished Homework',
+      fin_title: 'Finished Homework',
+      grades_cat_breakdown: 'Category Breakdown',
+      workload: 'Workload Forecast',
+      /* skin-only strings for text built inline in JS */
+      gn_all_homework: 'All Homework',
+      gn_no_marks: 'No marks',
+      gn_number_to_letter: 'Letter grade of the number average',
+      gn_subject_required: 'Subject name is required',
+      gn_letter_points: '{l}, {p} points',
+      gn_in_days: 'In {n} days',
+      gn_n_more: '{n} More',
+      gn_add_homework: 'Add Homework',
+      gn_all_subjects: 'All Subjects',
+      gn_all_categories: 'All Categories',
+      gn_all_tags: 'All Tags',
+      gn_none: 'None',
+      gn_added: '‘{title}’ added',
+      gn_avg_estimate: 'Average Estimate',
+      gn_restore_title: 'Restore Snapshot?',
+      gn_restore: 'Restore',
+      gn_relay_required: 'Relay URL is required',
+      gn_title_required: 'Title is required',
+      gn_date_required: 'Date is required',
+      gn_enter_score: 'Enter Score',
+      gn_add_test: 'Add Test',
+      gn_add: 'Add',
+      gn_no_cards_due: 'No Cards Due',
+      gn_no_cards: 'No Cards',
+      gn_accent: 'Accent Colour',
+      gn_accent_blue: 'Blue', gn_accent_teal: 'Teal', gn_accent_green: 'Green',
+      gn_accent_yellow: 'Yellow', gn_accent_orange: 'Orange', gn_accent_red: 'Red',
+      gn_accent_pink: 'Pink', gn_accent_purple: 'Purple', gn_accent_slate: 'Slate',
+      gn_kb_title: 'Keyboard Shortcuts',
+      gn_kb_new: 'New task',
+      gn_kb_today: 'Go to today',
+      gn_kb_search: 'Search',
+      gn_kb_close: 'Close dialog'
+    },
+    zh: {
+      confirm_delete_subject: '删除科目“{name}”？相关作业和课程会保留，但不再属于任何科目。删除前会先保存一个恢复点，可在“设置”中的“数据”找到。',
+      sync_err_status: '服务器 {host} 返回 {status}。这个 App 正在使用旧地址，请改用最新的链接。',
+      sync_link_copied: '配对链接已复制，请在另一台设备上打开',
+      folio: '笔记',
+      xfer_no_code: '先配对你的设备。中转站和同步使用同一个代码',
+      updates_uptodate: '已是最新版本：{v}',
+      update_snoozed: '更新已推迟到下次启动',
+      sync_start_failed: '无法连接同步服务器。当前显示本机副本，网络恢复后会自动重试',
+      timetable_hint: '先设置上课时间，再填好课表。截止日期据此推算',
+      fin_note_title: '统计 2026 年 10 月 8 日（2026 S1 G9）之后的数据',
+      fin_note_short: '2026 S1 G9，国庆假期之后',
+      fin_letter_only_hint: '期中和期末考试可以输入等级或数字',
+      lv_ask_body: '有 {n} 项成绩只有等级。请选择每个等级在数字平均中按多少分计算',
+      subject_duplicate: '已存在同名科目',
+      raw_gpa_title: '原始学期总评',
+      raw_gpa_partial: '目前只有 {n}/{t} 的权重有成绩，这只是预估',
+      raw_gpa_score: '原始总评分数',
+      raw_gpa_not_counted_full: '未计入：权重为 0',
+      gpa_disclaimer: '仅为估算，不是上中国际官方计算结果。请以正式成绩单为准',
+      calc_table_hint: '输入含 x 的表达式，再设置范围',
+      flash_empty: '新建卡片，或从笔记生成卡片',
+      sync_offline: '离线。联网后会自动上传改动',
+      upd_data_safe: '更新不会改动作业、成绩、科目和课表',
+      upd_reloading: '正在安装更新…',
+      toast_migrated: '已从旧版本更新 {n} 条记录',
+      quick_add: '新建任务',
+      set_week_start: '每周从周一开始',
+      gn_all_homework: '全部作业',
+      gn_no_marks: '暂无成绩',
+      gn_number_to_letter: '数字平均对应的等级',
+      gn_subject_required: '请填写科目名称',
+      gn_letter_points: '{l}，{p} 绩点',
+      gn_in_days: '{n} 天后',
+      gn_n_more: '还有 {n} 项',
+      gn_add_homework: '添加作业',
+      gn_all_subjects: '全部科目',
+      gn_all_categories: '全部类别',
+      gn_all_tags: '全部标签',
+      gn_none: '无',
+      gn_added: '已添加“{title}”',
+      gn_avg_estimate: '平均预计用时',
+      gn_restore_title: '恢复快照？',
+      gn_restore: '恢复',
+      gn_relay_required: '请填写中继地址',
+      gn_title_required: '请填写标题',
+      gn_date_required: '请填写日期',
+      gn_enter_score: '录入成绩',
+      gn_add_test: '添加考试',
+      gn_add: '添加',
+      gn_no_cards_due: '没有待复习的卡片',
+      gn_no_cards: '没有卡片',
+      gn_accent: '强调色',
+      gn_accent_blue: '蓝', gn_accent_teal: '青', gn_accent_green: '绿',
+      gn_accent_yellow: '黄', gn_accent_orange: '橙', gn_accent_red: '红',
+      gn_accent_pink: '粉', gn_accent_purple: '紫', gn_accent_slate: '石板灰',
+      gn_kb_title: '键盘快捷键',
+      gn_kb_new: '新建任务',
+      gn_kb_today: '回到今天',
+      gn_kb_search: '搜索',
+      gn_kb_close: '关闭对话框'
+    }
+  };
+
+  /* The Interface Style switch itself is shown in both looks. */
+  var SKIN_DICT = {
+    en: { gn_skin: 'Interface Style', gn_skin_original: 'S-Planner (original)', gn_skin_gnome: 'GNOME' },
+    zh: { gn_skin: '界面风格', gn_skin_original: 'S-Planner（原版）', gn_skin_gnome: 'GNOME' }
+  };
+  Object.keys(SKIN_DICT).forEach(function (lang) {
+    if (!DICT[lang]) return;
+    Object.keys(SKIN_DICT[lang]).forEach(function (k) { DICT[lang][k] = SKIN_DICT[lang][k]; });
+  });
+
+  function skinOn() {
+    var d = document.documentElement;
+    return !!d && d.getAttribute('data-skin') === 'gnome';
+  }
+
   var current = 'en';
 
   /* English marks the plural on the noun; Chinese does not mark it at all.
@@ -2066,7 +2265,14 @@
   function t(key, vars) {
     var d = DICT[current] || DICT.en;
     var s;
-    if (vars && typeof vars.n === 'number') {
+    /* The GNOME skin's own wording wins while the skin is on. A language
+       without an override falls through to its normal string. */
+    var g = skinOn() ? DICT_GNOME[current] : null;
+    if (g) {
+      if (vars && typeof vars.n === 'number') s = g[key + (Math.abs(vars.n) === 1 ? '_one' : '_other')];
+      if (s === undefined) s = g[key];
+    }
+    if (s === undefined && vars && typeof vars.n === 'number') {
       var variant = d[key + (Math.abs(vars.n) === 1 ? '_one' : '_other')];
       if (variant !== undefined) s = variant;
     }
@@ -2085,5 +2291,13 @@
   function getLang() { return current; }
   function langs() { return Object.keys(DICT).map(function (k) { return { code: k, name: DICT[k]._name }; }); }
 
-  global.I18N = { t: t, setLang: setLang, getLang: getLang, langs: langs, DICT: DICT };
+  /* g(a, b): inline copy built in JS. a is the original wording, b the
+     GNOME skin's. */
+  function g(a, b) { return skinOn() ? b : a; }
+  /* sep(a) / colon(a): a separator built in JS. The original UI keeps a;
+     the skin uses a comma or a colon in the current language. */
+  function sep(a) { return skinOn() ? (current === 'zh' ? '，' : ', ') : a; }
+  function colon(a) { return skinOn() ? (current === 'zh' ? '：' : ': ') : a; }
+
+  global.I18N = { t: t, setLang: setLang, getLang: getLang, langs: langs, DICT: DICT, DICT_GNOME: DICT_GNOME, skin: skinOn, g: g, sep: sep, colon: colon };
 })(window);

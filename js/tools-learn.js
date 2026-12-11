@@ -1,6 +1,8 @@
 /* S-Planner — Records, Learning, AI and Utility tools */
 (function (global) {
   'use strict';
+  /* SEP(a): a separator built in JS; a comma in the GNOME skin. */
+  var SEP = function (a) { return global.I18N.sep(a); };
 
   var Tools = global.Tools;
   var U = global.U;
@@ -108,7 +110,7 @@
           : 'Subjects with the same name and course code were found. Merging moves linked records to the kept subject; a safety snapshot is taken first.'));
         duplicatePairs.forEach(function (pair) {
           var row = el('div', 'subjrow');
-          row.appendChild(el('div', 'subjrow__name', global.Store.subjectName(pair.first.id) + ' · ' + (pair.first.code || (ZH() ? '无代码' : 'no code'))));
+          row.appendChild(el('div', 'subjrow__name', global.Store.subjectName(pair.first.id) + SEP(' · ') + (pair.first.code || (ZH() ? '无代码' : 'no code'))));
           var count = global.Store.subjectReferenceCount(pair.first.id) + global.Store.subjectReferenceCount(pair.second.id);
           row.appendChild(el('span', 'chip chip--outline', U.countOf(count, ZH() ? '条关联记录' : 'linked record', ZH() ? '条关联记录' : 'linked records')));
           var merge = el('button', 'btn btn--sm btn--soft', ZH() ? '合并重复项' : 'Merge duplicate');
@@ -160,7 +162,7 @@
         }
         m.appendChild(nm);
         var meta = el('div', 'subjrow__meta');
-        meta.textContent = [s.code, s.teacher, s.room, s.credits ? s.credits + ' cr' : ''].filter(Boolean).join(' · ') || '—';
+        meta.textContent = [s.code, s.teacher, s.room, s.credits ? s.credits + ' cr' : ''].filter(Boolean).join(SEP(' · ')) || '—';
         m.appendChild(meta);
         r.appendChild(m);
 
@@ -267,7 +269,7 @@
           }
           var body = el('div', 'subjcard__body');
           body.appendChild(el('div', 'subjcard__name', global.Store.subjectName(s2.id)));
-          var meta = [s2.code, s2.room].filter(Boolean).join(' \u00b7 ');
+          var meta = [s2.code, s2.room].filter(Boolean).join(SEP(' \u00b7 '));
           body.appendChild(el('span', 'subjcard__meta', meta));
           tile.appendChild(body);
           tile.addEventListener('click', function () { global.Forms.subject(s2); });
@@ -540,10 +542,12 @@
       if (Object.keys(cat).length) {
         b.appendChild(el('div', 'section-title', ZH() ? '支出分类' : 'Spending by category'));
         var kv = el('div', 'kv');
-        Object.keys(cat).sort(function (a, x) { return cat[x] - cat[a]; }).forEach(function (k) {
+        var catKeys = Object.keys(cat).sort(function (a, x) { return cat[x] - cat[a]; });
+        var maxCat = cat[catKeys[0]];
+        catKeys.forEach(function (k) {
           var r = el('div', 'kv__row');
           r.appendChild(el('span', '', k));
-          var bar = global.UI.bar(cat[k] / cat[Object.keys(cat)[0]] * 100);
+          var bar = global.UI.bar(cat[k] / maxCat * 100);   // scaled to the largest category
           bar.style.maxWidth = '160px';
           bar.style.marginLeft = 'auto';
           r.appendChild(bar);
@@ -622,7 +626,9 @@
       var frag = document.createDocumentFragment();
       var s = global.Store.settings();
       var done = global.Store.all('homework').filter(function (h) { return h.status === 'done'; });
-      var res = global.CALC.compute(done, { cutoff: s.cutoff, method: s.method, examMethod: s.examMethod });
+      /* Same defaults as the Grades page (views.js), so the columns agree with it. */
+      var examMethod = s.examMethod || 'points';
+      var res = global.CALC.compute(done, { cutoff: s.cutoff, method: s.method, examMethod: examMethod });
       if (global.Views && global.Views.letterValueNotice) {
         var lvNote = global.Views.letterValueNotice(done);
         if (lvNote) frag.appendChild(lvNote);
@@ -641,7 +647,7 @@
 
       var head = el('div', 'hstack');
       var hd = el('div');
-      hd.appendChild(el('div', '', global.Store.settings().lang === 'zh' ? 'S-Planner · 成绩单' : 'S-Planner — Report card'));
+      hd.appendChild(el('div', '', global.Store.settings().lang === 'zh' ? 'S-Planner' + SEP(' · ') + '成绩单' : 'S-Planner' + global.I18N.colon(' — ') + 'Report card'));
       hd.firstChild.style.fontSize = '17px';
       hd.firstChild.style.fontWeight = '700';
       hd.appendChild(el('div', 'subjrow__meta', U.formatDateLong(U.today(), s.lang)));
@@ -669,9 +675,14 @@
       var subs = global.Store.all('subjects').filter(function (x) { return res.bySubject[x.id]; });
       subs.forEach(function (subj) {
         var g = res.bySubject[subj.id];
-        var hw = global.CALC.compute(done.filter(function (h) { return h.subjectId === subj.id && h.category === 'homework'; }), { cutoff: s.cutoff });
-        var ts = global.CALC.compute(done.filter(function (h) { return h.subjectId === subj.id && h.category === 'test'; }), { cutoff: s.cutoff });
-        var ex = global.CALC.compute(done.filter(function (h) { return h.subjectId === subj.id && h.category === 'exam'; }), { cutoff: s.cutoff });
+        /* categoryOf, as compute() does: "Homework " and unknown categories count as homework. */
+        function ofCat(cat) {
+          return done.filter(function (h) { return h.subjectId === subj.id && global.CALC.categoryOf(h) === cat; });
+        }
+        var copts = { cutoff: s.cutoff, method: s.method, examMethod: examMethod };
+        var hw = global.CALC.compute(ofCat('homework'), copts);
+        var ts = global.CALC.compute(ofCat('test'), copts);
+        var ex = global.CALC.compute(ofCat('exam'), copts);
         var tr = el('tr');
         var td0 = el('td');
         td0.style.padding = '9px 12px';
@@ -755,7 +766,7 @@
   Tools.register({
     id: 'update', group: 'utility', icon: 'download', accent: '#3b82f6',
     title: { en: 'Update', zh: '更新' },
-    desc: { en: 'Check for a new version and install it', zh: '检查新版本并立即更新' },
+    desc: { en: 'Check for a new version and install it', zh: '检查新版本并安装' },
     render: function () {
       var frag = document.createDocumentFragment();
       var c = card(T('update'), 'download');
@@ -808,7 +819,7 @@
       b.appendChild(hero);
 
       var verLine = el('div', 'upd__ver');
-      verLine.textContent = T('v_test') + ' ' + (global.APP_VERSION || '') + '  \u00b7  ' + T('upd_current');
+      verLine.textContent = T('v_test') + ' ' + (global.APP_VERSION || '') + SEP('  \u00b7  ') + T('upd_current');
       b.appendChild(verLine);
 
       /* ---- actions ---- */
@@ -992,17 +1003,18 @@
         var s = global.Store.settings();
         var periods = global.Store.all('periods').slice().sort(function (a, x) { return a.index - x.index; });
         var days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].slice(0, s.showWeekends ? 7 : 5);
-        var html = '<html><head><title>' + T('print_timetable') + '</title><style>' +
+        var esc = U.escapeHtml;
+        var html = '<html><head><title>' + esc(T('print_timetable')) + '</title><style>' +
           'body{font-family:system-ui,sans-serif;padding:24px;color:#111}' +
           'h1{font-size:20px;margin:0 0 14px}table{border-collapse:collapse;width:100%}' +
           'th,td{border:1px solid #bbb;padding:7px 9px;font-size:12px;vertical-align:top}' +
           'th{background:#f1f4f9;text-align:left}.p{font-weight:700;white-space:nowrap}' +
           'small{color:#666;display:block;font-size:10px}</style></head><body>';
-        html += '<h1>' + T('print_timetable') + ' — ' + U.formatDateLong(U.today(), s.lang) + '</h1><table><tr><th></th>';
-        days.forEach(function (d) { html += '<th>' + T('day_' + d) + '</th>'; });
+        html += '<h1>' + esc(T('print_timetable')) + ' — ' + esc(U.formatDateLong(U.today(), s.lang)) + '</h1><table><tr><th></th>';
+        days.forEach(function (d) { html += '<th>' + esc(T('day_' + d)) + '</th>'; });
         html += '</tr>';
         periods.forEach(function (p) {
-          html += '<tr><td class="p">' + T('period') + ' ' + p.index + '<small>' + (p.start || '') + '–' + (p.end || '') + '</small></td>';
+          html += '<tr><td class="p">' + esc(T('period')) + ' ' + esc(p.index) + '<small>' + esc(p.start || '') + '–' + esc(p.end || '') + '</small></td>';
           for (var d = 0; d < days.length; d++) {
             var e = global.Store.all('timetable').filter(function (x) { return x.day === d && x.periodId === p.id; })[0];
             html += '<td>' + (e && e.subjectId ? U.escapeHtml(global.Store.subjectName(e.subjectId)) + (e.room ? '<small>' + U.escapeHtml(e.room) + '</small>' : '') : '') + '</td>';
@@ -1016,16 +1028,17 @@
       function printHomework() {
         var list = global.Store.all('homework').filter(function (h) { return h.status !== 'done'; });
         list.sort(function (a, b) { return (a.dueDate || '9999') < (b.dueDate || '9999') ? -1 : 1; });
-        var html = '<html><head><title>' + T('homework') + '</title><style>' +
+        var esc = U.escapeHtml;
+        var html = '<html><head><title>' + esc(T('homework')) + '</title><style>' +
           'body{font-family:system-ui,sans-serif;padding:24px;color:#111}h1{font-size:20px}' +
           'table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:6px 9px;font-size:12px}' +
           'th{background:#f1f4f9;text-align:left}</style></head><body>';
-        html += '<h1>' + T('homework') + ' — ' + U.formatDateLong(U.today(), global.Store.settings().lang) + '</h1><table>';
-        html += '<tr><th>' + T('title') + '</th><th>' + T('subject') + '</th><th>' + T('hw_category') + '</th><th>' + T('hw_due') + '</th><th>' + T('hw_priority') + '</th></tr>';
+        html += '<h1>' + esc(T('homework')) + ' — ' + esc(U.formatDateLong(U.today(), global.Store.settings().lang)) + '</h1><table>';
+        html += '<tr><th>' + esc(T('title')) + '</th><th>' + esc(T('subject')) + '</th><th>' + esc(T('hw_category')) + '</th><th>' + esc(T('hw_due')) + '</th><th>' + esc(T('hw_priority')) + '</th></tr>';
         list.forEach(function (h) {
-          html += '<tr><td>' + U.escapeHtml(h.title) + '</td><td>' + U.escapeHtml(global.Store.subjectName(h.subjectId) || '') +
-            '</td><td>' + U.escapeHtml(global.Forms.catLabel(h.category)) + '</td><td>' + (h.dueDate || '') +
-            '</td><td>' + U.escapeHtml(global.Forms.priorityLabel(h.priority)) + '</td></tr>';
+          html += '<tr><td>' + esc(h.title) + '</td><td>' + esc(global.Store.subjectName(h.subjectId) || '') +
+            '</td><td>' + esc(global.Forms.catLabel(h.category)) + '</td><td>' + esc(h.dueDate || '') +
+            '</td><td>' + esc(global.Forms.priorityLabel(h.priority)) + '</td></tr>';
         });
         html += '</table></body></html>';
         openPrint(html);
@@ -1165,7 +1178,7 @@
           tb.appendChild(p);
           var meta = el('div', 'subjrow__meta');
           meta.style.marginTop = '8px';
-          meta.textContent = (n.subjectId ? global.Store.subjectName(n.subjectId) : T('unassigned')) + ' · ' +
+          meta.textContent = (n.subjectId ? global.Store.subjectName(n.subjectId) : T('unassigned')) + SEP(' · ') +
             U.formatDateShort(n.date || U.today(), global.Store.settings().lang);
           tb.appendChild(meta);
           t.appendChild(tb);
@@ -1266,8 +1279,13 @@
       });
       var due = all.filter(function (x) { return !x.due || x.due <= U.today(); });
 
+      /* A new day starts a new queue; cards added or falling due since the
+         queue was built join at the end. Graded cards leave the queue in
+         grade(), so the session ends at "All caught up". */
+      if (st.day !== U.today()) { st.queue = null; st.idx = 0; st.day = U.today(); }
       if (!st.queue) st.queue = due.map(function (x) { return x.id; });
       st.queue = st.queue.filter(function (id) { return global.Store.get('flashcards', id); });
+      due.forEach(function (x) { if (st.queue.indexOf(x.id) < 0) st.queue.push(x.id); });
 
       var tiles = el('div', 'grid3');
       [['tile', T('flashcards'), String(all.length)],
@@ -1281,9 +1299,10 @@
       b.appendChild(tiles);
 
       if (!all.length) {
-        b.appendChild(global.UI.empty(T('flash_empty'), T('flash_new'), function () { openEditor(null); }));
+        if (global.I18N.skin()) b.appendChild(global.UI.empty(T('gn_no_cards'), T('flash_new'), function () { openEditor(null); }, T('flash_empty')));
+        else b.appendChild(global.UI.empty(T('flash_empty'), T('flash_new'), function () { openEditor(null); }));
       } else if (!st.queue.length) {
-        b.appendChild(global.UI.empty(ZH() ? '今天的卡片都复习完了 🎉' : 'All caught up for today 🎉', T('pomodoro_reset'), function () {
+        b.appendChild(global.UI.empty(global.I18N.skin() ? T('gn_no_cards_due') : (ZH() ? '今天的卡片都复习完了 🎉' : 'All caught up for today 🎉'), T('pomodoro_reset'), function () {
           st.queue = all.map(function (x) { return x.id; });
           st.idx = 0;
           global.App.refresh();
@@ -1361,7 +1380,12 @@
             lastReviewed: U.today(),
             reviews: (cd.reviews || 0) + 1
           });
-          st.idx++;
+          /* Done with this card for the session, unless it is due again today
+             ("Again"), in which case it comes back at the end of the queue. */
+          var at = st.queue.indexOf(cd.id);
+          if (at >= 0) st.queue.splice(at, 1);
+          if (intervals[box] === 0) st.queue.push(cd.id);
+          st.idx = at >= 0 ? at : st.idx;
           st.flipped = false;
           global.App.refresh();
         }
@@ -1656,7 +1680,7 @@
       h.appendChild(q);
       var b = el('div', 'card__body periodic');
       q.setAttribute('aria-label', T('elements'));
-      var help = el('div', 'periodic__help', ZH() ? '横向滑动查看完整周期表 · 点击元素查看详情' : 'Scroll horizontally to explore · select an element for details');
+      var help = el('div', 'periodic__help', ZH() ? '横向滑动查看完整周期表' + SEP(' · ') + '点击元素查看详情' : 'Scroll horizontally to explore' + SEP(' · ') + 'select an element for details');
       b.appendChild(help);
       var scroller = el('div', 'periodic__scroll');
       scroller.tabIndex = 0;
@@ -1746,7 +1770,7 @@
           body.appendChild(r);
         });
         global.UI.dialog({
-          title: e.z + ' · ' + e.name + ' (' + e.sym + ')',
+          title: e.z + SEP(' · ') + e.name + ' (' + e.sym + ')',
           body: body, size: 'sm',
           actions: [{ label: T('close') }]
         });
@@ -2352,8 +2376,13 @@
       goBtn.type = 'button';
       goBtn.style.alignSelf = 'flex-end';
       goBtn.addEventListener('click', function () {
-        var a = Math.ceil(Number(minF._input.value) || 1);
-        var b2 = Math.floor(Number(maxF._input.value) || 100);
+        /* Only an empty or non-numeric field falls back to the default: 0 is a valid bound. */
+        function bound(input, dflt) {
+          var raw = String(input.value).trim(), n = Number(raw);
+          return raw === '' || !isFinite(n) ? dflt : n;
+        }
+        var a = Math.ceil(bound(minF._input, 1));
+        var b2 = Math.floor(bound(maxF._input, 100));
         if (b2 < a) { var t = a; a = b2; b2 = t; }
         ov.textContent = String(Math.floor(Math.random() * (b2 - a + 1)) + a);
       });
@@ -2369,7 +2398,7 @@
   Tools.register({
     id: 'scratch', group: 'utility', icon: 'note', accent: '#8c99ad',
     title: { en: 'Scratchpad', zh: '随手记' },
-    desc: { en: 'A quick note that syncs instantly', zh: '即时同步的便签' },
+    desc: { en: 'A quick note', zh: '便签' },
     render: function () {
       var frag = document.createDocumentFragment();
       var c = card(T('scratch'), 'note');
@@ -2389,7 +2418,7 @@
       b.appendChild(ta);
 
       var meta = el('div', 'subjrow__meta');
-      meta.textContent = (ZH() ? '自动保存 · ' : 'Autosaved · ') + T('sync_hint');
+      meta.textContent = (ZH() ? '自动保存' : 'Autosaved') + SEP(' · ') + T('sync_hint');
       b.appendChild(meta);
 
       c.appendChild(b);

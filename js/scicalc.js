@@ -117,9 +117,11 @@
       b = 1 / rem;
     }
     if (bestN === null || bestD <= 0) return null;
-    /* Only claim a fraction if it really does represent the value. */
+    /* Only claim a fraction if it really does represent the value. A 1e-9
+       tolerance let a convergent through for almost any irrational
+       (pi -> 312689/99532), so require agreement to ~12 significant digits. */
     var err = Math.abs(ax - bestN / bestD);
-    if (err > Math.max(1e-9, ax * 1e-9)) return null;
+    if (err > 1e-12 * Math.max(1, ax)) return null;
     return { n: sign * bestN, d: bestD };
   };
 
@@ -147,8 +149,9 @@
   SC.surdString = function (s) {
     if (!s) return null;
     if (s.kind === 'pi') {
-      if (s.d === 1) return (s.n === 1 ? '' : s.n) + '\u03C0';
-      return s.n + '\u03C0/' + s.d;
+      var coef = s.n === 1 ? '' : s.n === -1 ? '-' : s.n;
+      if (s.d === 1) return coef + '\u03C0';
+      return coef + '\u03C0/' + s.d;
     }
     if (s.kind === 'sqrt') {
       var a = s.a === 1 ? '' : s.a;
@@ -180,6 +183,29 @@
 
   var SYN = { '\u00D7': '*', '\u22C5': '*', '\u00F7': '/', '\u2212': '-', '\u2013': '-', '\u2014': '-' };
 
+  /* Split a run of letters into known names (functions, constants, Ans) and
+   * single-letter variables, longest match first, so Ans2, AnsM, Msin(30),
+   * xsin(x) and sinx read as implicit products, as on a Casio. */
+  function nameToken(lw, word) {
+    if (FUNCS[lw]) return { t: 'func', v: lw };
+    if (CONSTS[lw] !== undefined) return { t: 'const', v: lw };
+    return { t: 'var', v: word };
+  }
+
+  function splitWord(word, out) {
+    var lw = word.toLowerCase();
+    var p = 0;
+    while (p < word.length) {
+      var take = 1;
+      for (var len = word.length - p; len > 1; len--) {
+        var part = lw.substr(p, len);
+        if (FUNCS[part] || CONSTS[part] !== undefined) { take = len; break; }
+      }
+      out.push(nameToken(lw.substr(p, take), word.substr(p, take)));
+      p += take;
+    }
+  }
+
   function tokenize(src) {
     var s = String(src);
     var out = [];
@@ -194,11 +220,14 @@
       if (/[0-9.]/.test(c)) {
         var j = i, seenDot = false;
         while (j < s.length && /[0-9.]/.test(s[j])) {
-          if (s[j] === '.') { if (seenDot) break; seenDot = true; }
+          if (s[j] === '.') { if (seenDot) throw new Error('Syntax ERROR'); seenDot = true; }
           j++;
         }
-        // exponent notation 1.2E3
-        if (j < s.length && /[eE]/.test(s[j]) && /[0-9]/.test(s[j + 1] || '')) {
+        if (j - i === 1 && c === '.') throw new Error('Syntax ERROR');
+        // exponent notation 1.2E3 / 1E-13: capital E only (Casio display style).
+        // Lower-case e is always Euler's number: 2e3 (keys 2, SHIFT e, 3) = 2*e*3.
+        if (s[j] === 'E' && (/[0-9]/.test(s[j + 1] || '') ||
+            ((s[j + 1] === '+' || s[j + 1] === '-') && /[0-9]/.test(s[j + 2] || '')))) {
           j++;
           if (s[j] === '+' || s[j] === '-') j++;
           while (j < s.length && /[0-9]/.test(s[j])) j++;
@@ -209,20 +238,10 @@
 
       if (/[A-Za-z_]/.test(c)) {
         var k = i;
-        while (k < s.length && /[A-Za-z_0-9]/.test(s[k])) k++;
-        var word = s.slice(i, k);
-        var lw = word.toLowerCase();
-        // function name followed by ( -> func, else variable
-        var next = s[k];
-        if (FUNCS[lw] && (next === '(' || lw === 'sqrt' || lw === 'cbrt')) {
-          out.push({ t: 'func', v: lw });
-        } else if (lw === 'ncr' || lw === 'npr') {
-          out.push({ t: 'func', v: lw });
-        } else if (CONSTS[lw] !== undefined) {
-          out.push({ t: 'const', v: lw });
-        } else {
-          out.push({ t: 'var', v: word });
-        }
+        while (k < s.length && /[A-Za-z_]/.test(s[k])) k++;
+        // log2( is the only name that contains a digit
+        if (s.slice(i, k).toLowerCase() === 'log' && s[k] === '2' && s[k + 1] === '(') k++;
+        splitWord(s.slice(i, k), out);
         i = k; continue;
       }
 
@@ -282,16 +301,23 @@
   };
 
   Parser.prototype.term = function () {
-    var left = this.unary();
+    var left = this.implicitTerm();
     for (;;) {
       var tk = this.peek();
       if (tk && tk.t === 'op' && (tk.v === '*' || tk.v === '/')) {
         this.next();
-        left = { k: 'bin', op: tk.v, l: left, r: this.unary() };
-      } else if (startsPrimary(tk)) {
-        // implicit multiplication: 2π, 3(4+5), 2sin(30)
-        left = { k: 'bin', op: '*', l: left, r: this.unary(), implicit: true };
+        left = { k: 'bin', op: tk.v, l: left, r: this.implicitTerm() };
       } else break;
+    }
+    return left;
+  };
+
+  /* Implicit multiplication (2π, 3(4+5), 2sin(30)) binds tighter than × and ÷,
+   * as on the Casio fx-991: 1/2π = 1/(2π), 6/2(1+2) = 1. */
+  Parser.prototype.implicitTerm = function () {
+    var left = this.unary();
+    while (startsPrimary(this.peek())) {
+      left = { k: 'bin', op: '*', l: left, r: this.unary(), implicit: true };
     }
     return left;
   };
@@ -354,9 +380,9 @@
       return e;
     }
     if (tk.t === 'func') {
-      if (tk.v === 'sqrt' || tk.v === 'cbrt') {
-        var arg = (this.peek() && this.peek().t === '(') ? this.args() : [this.unary()];
-        return { k: 'call', name: tk.v, args: arg };
+      if (!(this.peek() && this.peek().t === '(')) {
+        // √4, sinx, ln2: a function name without "(" applies to the next operand
+        return { k: 'call', name: tk.v, args: [this.unary()] };
       }
       var a = this.args();
       return { k: 'call', name: tk.v, args: a };
@@ -367,6 +393,21 @@
   /* ------------------------------------------------------------------ */
   /* Evaluator                                                           */
   /* ------------------------------------------------------------------ */
+  /* A sum/difference that cancels to within rounding noise of its operands
+   * (0.1*3-0.3 = 5.55e-17) is 0, as on a decimal calculator. */
+  function cancel(v, l, r) {
+    return Math.abs(v) < 1e-14 * Math.max(Math.abs(l), Math.abs(r)) ? 0 : v;
+  }
+
+  /* Exact values at multiples of a quarter turn: sin(180°) = 0, not 1.2e-16.
+   * Returns the number of quarter turns (0..3) or -1 if x is not on one. */
+  function quarterTurn(x) {
+    var q = SC.angleMode === 'RAD' ? x / (Math.PI / 2) : SC.angleMode === 'GRA' ? x / 100 : x / 90;
+    var n = Math.round(q);
+    if (n === 0 || Math.abs(q - n) > 1e-14 * Math.max(1, Math.abs(q))) return -1;
+    return ((n % 4) + 4) % 4;
+  }
+
   function evalNode(node, vars) {
     switch (node.k) {
       case 'num': return node.v;
@@ -387,11 +428,11 @@
       case 'bin': {
         var l = evalNode(node.l, vars), r = evalNode(node.r, vars);
         switch (node.op) {
-          case '+': return l + r;
-          case '-': return l - r;
+          case '+': return cancel(l + r, l, r);
+          case '-': return cancel(l - r, l, r);
           case '*': return l * r;
           case '/':
-            if (isZero(r)) throw new Error('Math ERROR');
+            if (r === 0) throw new Error('Math ERROR');
             return l / r;
           case '^': return Math.pow(l, r);
         }
@@ -404,7 +445,7 @@
           case '%': return a / 100;
           case 'sq': return a * a;
           case 'cube': return a * a * a;
-          case 'inv': if (isZero(a)) throw new Error('Math ERROR'); return 1 / a;
+          case 'inv': if (a === 0) throw new Error('Math ERROR'); return 1 / a;
         }
         throw new Error('Syntax ERROR');
       }
@@ -443,16 +484,19 @@
       var hi = evalNode(argNodes[2], vars);
       var scope2 = Object.assign({}, vars);
       function fx(t) { scope2.x = t; scope2.X = t; return evalNode(f, scope2); }
-      return simpson(fx, lo, hi);
+      return integrate(fx, lo, hi);
     }
 
     var a = argNodes.map(function (n) { return evalNode(n, vars); });
 
     switch (name) {
-      case 'sin': need(1); return Math.sin(toRad(a[0]));
-      case 'cos': need(1); return Math.cos(toRad(a[0]));
+      case 'sin': need(1); var qs = quarterTurn(a[0]); if (qs >= 0) return [0, 1, 0, -1][qs]; return Math.sin(toRad(a[0]));
+      case 'cos': need(1); var qc = quarterTurn(a[0]); if (qc >= 0) return [1, 0, -1, 0][qc]; return Math.cos(toRad(a[0]));
       case 'tan': {
         need(1);
+        var qt = quarterTurn(a[0]);
+        if (qt === 1 || qt === 3) throw new Error('Math ERROR');
+        if (qt >= 0) return 0;
         var t = Math.tan(toRad(a[0]));
         if (Math.abs(t) > 1e15) throw new Error('Math ERROR');
         return t;
@@ -468,7 +512,11 @@
       case 'atanh': need(1); return Math.atanh(a[0]);
       case 'log': case 'lg':
         need(1);
-        if (a.length >= 2) return Math.log(a[0]) / Math.log(a[1]);
+        if (a.length >= 2) {
+          // Casio convention: log(a, b) = log base a of b
+          if (a[0] <= 0 || a[0] === 1 || a[1] <= 0) throw new Error('Math ERROR');
+          return Math.log(a[1]) / Math.log(a[0]);
+        }
         if (a[0] <= 0) throw new Error('Math ERROR');
         return Math.log10(a[0]);
       case 'ln': need(1); if (a[0] <= 0) throw new Error('Math ERROR'); return Math.log(a[0]);
@@ -495,15 +543,19 @@
       case 'min': return Math.min.apply(null, a);
       case 'ranint': need(2); return Math.floor(a[0] + Math.random() * (a[1] - a[0] + 1));
       case 'dms': {
+        // dms(degrees, minutes, seconds) -> decimal degrees (Casio °'" entry)
         need(1);
-        var x = a[0], d = Math.trunc(x), m = Math.trunc((x - d) * 60), s = ((x - d) * 60 - m) * 60;
-        return d + m / 60 + s / 3600;
+        var dd = a[0], mm = a[1] || 0, ss = a[2] || 0;
+        var neg = dd < 0 || (dd === 0 && (mm < 0 || ss < 0));
+        var dec = Math.abs(dd) + Math.abs(mm) / 60 + Math.abs(ss) / 3600;
+        return neg ? -dec : dec;
       }
       case 'deg': need(1); return fromRad(a[0]);
       case 'rad': need(1); return toRad(a[0]);
       case 'arg': {
         need(1);
-        return fromRad(Math.atan2(a[0], a.length > 1 ? a[1] : 0));
+        // arg(re, im): angle of re + im·i
+        return fromRad(Math.atan2(a.length > 1 ? a[1] : 0, a[0]));
       }
       case 'conj': case 're': case 'im': return a[0];
     }
@@ -525,6 +577,54 @@
   }
 
   SC.simpson = simpson;
+
+  /* Adaptive Gauss–Kronrod (7/15-point) quadrature. The nodes are interior,
+   * so the endpoints are never evaluated and ∫(1/√x, 0, 1) works; panels
+   * whose Gauss and Kronrod estimates disagree are halved, which localises
+   * kinks, jumps and endpoint singularities. An integral that does not
+   * settle (∫(1/x, 0, 1) diverges) is reported as Math ERROR. */
+  var GK_X = [0.991455371120812639, 0.949107912342758525, 0.864864423359769073, 0.741531185599394440,
+    0.586087235467691130, 0.405845151377397167, 0.207784955007898468, 0];
+  var GK_WK = [0.022935322010529225, 0.063092092629978553, 0.104790010322250184, 0.140653259715525919,
+    0.169004726639267903, 0.190350578064785410, 0.204432940075298892, 0.209482141084727828];
+  var GK_WG = [0.129484966168869693, 0.279705391489276668, 0.381830050505118945, 0.417959183673469388];
+
+  function gk15(f, a, b) {
+    var c = (a + b) / 2, r = (b - a) / 2;
+    var fc = f(c), k = fc * GK_WK[7], g = fc * GK_WG[3], abs = Math.abs(fc) * GK_WK[7];
+    for (var i = 0; i < 7; i++) {
+      var dx = r * GK_X[i], f1 = f(c - dx), f2 = f(c + dx);
+      k += (f1 + f2) * GK_WK[i];
+      abs += (Math.abs(f1) + Math.abs(f2)) * GK_WK[i];
+      if (i % 2 === 1) g += (f1 + f2) * GK_WG[(i - 1) / 2];
+    }
+    return { v: k * r, err: Math.abs((k - g) * r), abs: abs * Math.abs(r) };
+  }
+
+  function integrate(f, a, b) {
+    if (a === b) return 0;
+    if (b < a) return -integrate(f, b, a);
+    var whole = gk15(f, a, b);
+    var scale = Math.max(Math.abs(whole.v), whole.abs);
+    var total = 0, panels = 0, unsettled = 0;
+    function panel(lo, hi, q, depth) {
+      panels++;
+      if (q.err <= 1e-12 * scale || depth >= 100 || panels > 4000) {
+        total += q.v;
+        if (q.err > 1e-8 * scale) unsettled += q.err;
+        return;
+      }
+      var mid = (lo + hi) / 2;
+      if (!(mid > lo && mid < hi)) { total += q.v; unsettled += q.err > 1e-8 * scale ? q.err : 0; return; }
+      panel(lo, mid, gk15(f, lo, mid), depth + 1);
+      panel(mid, hi, gk15(f, mid, hi), depth + 1);
+    }
+    panel(a, b, whole, 0);
+    if (!isFinite(total) || unsettled > 1e-8 * Math.max(scale, Math.abs(total))) throw new Error('Math ERROR');
+    // below the accuracy of the rule (e.g. ∫ sin over whole periods): 0
+    return Math.abs(total) < 1e-11 * scale ? 0 : total;
+  }
+  SC.integrate = integrate;
 
   /* ------------------------------------------------------------------ */
   /* Public evaluate                                                     */
@@ -555,13 +655,14 @@
     if (x === null || x === undefined || isNaN(x)) return 'Math ERROR';
     if (!isFinite(x)) return x > 0 ? '\u221E' : '-\u221E';
     var a = Math.abs(x);
-    if (a !== 0 && (a >= 1e10 || a < 1e-9)) {
-      var s = x.toExponential(9).replace(/\.?0+e/, 'e');
+    function sci(v) {
+      var s = v.toExponential(9).replace(/\.?0+e/, 'e');
       return s.replace('e+', '\u00D710^').replace('e-', '\u00D710^-');
     }
+    if (a !== 0 && (a >= 1e10 || a < 1e-9)) return sci(x);
     var r = Math.round(x * 1e9) / 1e9;
     var str = String(r);
-    if (str.indexOf('e') >= 0) str = x.toPrecision(10);
+    if (str.indexOf('e') >= 0) str = sci(x);
     if (opts.dp !== undefined && opts.dp !== null && opts.dp !== '') {
       str = x.toFixed(Math.max(0, Math.min(9, opts.dp)));
     }
@@ -577,12 +678,16 @@
       return { type: 'linear', roots: [-c / b], disc: null };
     }
     var d = b * b - 4 * a * c;
-    if (d > 0) {
+    // double root when d is within rounding noise of b² and 4ac (relative, not absolute)
+    var dTol = 2e-15 * Math.max(b * b, Math.abs(4 * a * c));
+    if (d > dTol) {
       var s = Math.sqrt(d);
-      var r1 = (-b + s) / (2 * a), r2 = (-b - s) / (2 * a);
+      // numerically stable form: no cancellation between -b and √d
+      var qq = -(b + (b < 0 ? -s : s)) / 2;
+      var r1 = qq / a, r2 = c / qq;
       return { type: 'two', roots: [Math.max(r1, r2), Math.min(r1, r2)], disc: d, vertex: { x: -b / (2 * a), y: c - b * b / (4 * a) } };
     }
-    if (isZero(d)) return { type: 'double', roots: [-b / (2 * a)], disc: 0, vertex: { x: -b / (2 * a), y: 0 } };
+    if (Math.abs(d) <= dTol) return { type: 'double', roots: [-b / (2 * a)], disc: 0, vertex: { x: -b / (2 * a), y: 0 } };
     var re = -b / (2 * a), im = Math.sqrt(-d) / (2 * a);
     return { type: 'complex', roots: [], complex: [{ re: re, im: im }, { re: re, im: -im }], disc: d };
   };
@@ -597,24 +702,41 @@
     var q2 = 2 * b * b * b / 27 - b * c / 3 + d;
     var disc = q2 * q2 / 4 + p * p * p / 27;
     var roots = [], complex = [];
-    if (disc > 1e-12) {
+    /* Tolerances are relative to the size of the coefficients / of the terms
+     * that cancel, so a double root is not reported as a complex pair and a
+     * triple root is one root (distinct roots only, as on a Casio). */
+    var S = Math.max(Math.abs(b), Math.sqrt(Math.abs(c)), Math.cbrt(Math.abs(d)));
+    var discTol = 1e-12 * Math.max(q2 * q2 / 4, Math.abs(p * p * p) / 27);
+    function polish(x) {
+      for (var it = 0; it < 3; it++) {
+        var fx = ((x + b) * x + c) * x + d, dfx = (3 * x + 2 * b) * x + c;
+        if (!dfx) break;
+        var nx = x - fx / dfx;
+        if (!isFinite(nx) || Math.abs(nx - x) > 1e-6 * Math.max(1, S)) break;
+        x = nx;
+      }
+      return x;
+    }
+    if (Math.abs(p) <= 1e-12 * S * S && Math.abs(q2) <= 1e-12 * S * S * S) {
+      roots = [-b / 3];
+    } else if (disc > discTol) {
       var s = Math.sqrt(disc);
       var u = Math.cbrt(-q2 / 2 + s), v = Math.cbrt(-q2 / 2 - s);
-      roots = [u + v - b / 3];
+      roots = [polish(u + v - b / 3)];
       var re = -(u + v) / 2 - b / 3;
       var im = Math.abs(u - v) * Math.sqrt(3) / 2;
-      if (im > 1e-12) complex = [{ re: re, im: im }, { re: re, im: -im }];
+      if (im > 1e-12 * Math.max(1, S)) complex = [{ re: re, im: im }, { re: re, im: -im }];
       else roots.push(re);
-    } else if (isZero(disc)) {
+    } else if (Math.abs(disc) <= discTol) {
       var u2 = Math.cbrt(-q2 / 2);
       roots = [2 * u2 - b / 3, -u2 - b / 3];
     } else {
       var r = Math.sqrt(-p * p * p / 27);
       var phi = Math.acos(Math.max(-1, Math.min(1, -q2 / (2 * r))));
       var m = 2 * Math.sqrt(-p / 3);
-      roots = [m * Math.cos(phi / 3) - b / 3,
-        m * Math.cos((phi + 2 * Math.PI) / 3) - b / 3,
-        m * Math.cos((phi + 4 * Math.PI) / 3) - b / 3];
+      roots = [polish(m * Math.cos(phi / 3) - b / 3),
+        polish(m * Math.cos((phi + 2 * Math.PI) / 3) - b / 3),
+        polish(m * Math.cos((phi + 4 * Math.PI) / 3) - b / 3)];
     }
     return { roots: roots.sort(function (x, y) { return y - x; }), complex: complex, type: complex.length ? 'mixed' : 'real' };
   };
@@ -661,6 +783,10 @@
   SC.parseBase = function (str, base) {
     var neg = /^-/.test(str);
     var clean = String(str).replace(/^-/, '').replace(/\s/g, '').toUpperCase();
+    // every character must be a digit of this base (parseInt stops silently at the first bad one)
+    var digits = '0123456789ABCDEF'.slice(0, base);
+    if (!clean.length) throw new Error('Syntax ERROR');
+    for (var i = 0; i < clean.length; i++) if (digits.indexOf(clean[i]) < 0) throw new Error('Syntax ERROR');
     var v = parseInt(clean, base);
     if (isNaN(v)) throw new Error('Syntax ERROR');
     return neg ? -v : v;
@@ -683,9 +809,9 @@
     fmt: function (a) {
       function r6(v) { return Math.round(v * 1e6) / 1e6; }
       function s6(v) { return SC.format(r6(v)).replace('-', '\u2212'); }
-      if (isZero(a.im)) return s6(a.re);
+      if (r6(a.im) === 0) return s6(a.re);
       var im = s6(Math.abs(a.im));
-      if (isZero(a.re)) return (a.im < 0 ? '\u2212' : '') + im + 'i';
+      if (r6(a.re) === 0) return (a.im < 0 ? '\u2212' : '') + im + 'i';
       return s6(a.re) + (a.im < 0 ? ' \u2212 ' : ' + ') + im + 'i';
     }
   };
@@ -732,10 +858,13 @@
     var m = Math.floor(s.length / 2);
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   }
+  /* Casio fx-991 / school method: Q1 and Q3 are the medians of the lower and
+   * upper halves; for odd n the median itself belongs to neither half. */
   function quartile(a, p) {
     var s = a.slice().sort(function (x, y) { return x - y; });
-    var pos = (s.length - 1) * p, lo = Math.floor(pos), hi = Math.ceil(pos);
-    return s[lo] + (s[hi] - s[lo]) * (pos - lo);
+    if (s.length < 2) return s[0];
+    var half = Math.floor(s.length / 2);
+    return median(p < 0.5 ? s.slice(0, half) : s.slice(s.length - half));
   }
 
   global.SCICALC = SC;

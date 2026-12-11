@@ -5,6 +5,10 @@
 
   var Tools = {};
   var T = function (k, v) { return global.I18N.t(k, v); };
+  /* G(original, skin): copy built inline, worded for the GNOME skin. */
+  var G = function (a, b) { return global.I18N.g(a, b); };
+  var SEP = function (a) { return global.I18N.sep(a); };
+  var COLON = function (a) { return global.I18N.colon(a); };
   var U = global.U;
 
   function el(tag, cls, text) {
@@ -27,6 +31,8 @@
   Tools.label = function (o) {
     if (!o) return '';
     if (typeof o === 'string') return o;
+    /* o.gn: the GNOME skin's wording, where the original does not fit it. */
+    if (o.gn && global.I18N.skin()) return o.gn[global.I18N.getLang()] || o.gn.en || '';
     return o[global.I18N.getLang()] || o.en || '';
   };
 
@@ -328,7 +334,7 @@
   Tools.register({
     id: 'timetable', group: 'plan', icon: 'grid', accent: '#2447f0',
     title: { en: 'Master timetable', zh: '总课程表' },
-    desc: { en: 'Your weekly lessons — the planner reads it', zh: '每周课程，规划器据此推算' },
+    desc: { en: 'Your weekly lessons', zh: '每周课程' },
     render: function (ctx) { return global.Views.timetable(ctx); }
   });
 
@@ -336,7 +342,7 @@
   Tools.register({
     id: 'dayplan', group: 'plan', icon: 'clock', accent: '#16a34a',
     title: { en: 'Evening planner', zh: '晚间计划' },
-    desc: { en: 'Blocks your evening around real homework', zh: '按真实作业安排晚间时间块' },
+    desc: { en: 'Plan your evening around homework', zh: '按作业安排晚间时间' },
     render: function (ctx) {
       var frag = document.createDocumentFragment();
       var s = global.Store.settings();
@@ -421,7 +427,7 @@
         else {
           var sum = el('div', 'banner');
           sum.style.marginTop = '8px';
-          sum.textContent = T('focus_total') + ': ' + U.fmtMinutes(used) + ' · ' + idx + ' ' + T('homework').toLowerCase();
+          sum.textContent = T('focus_total') + ': ' + U.fmtMinutes(used) + SEP(' · ') + idx + ' ' + T('homework').toLowerCase();
           out.appendChild(sum);
         }
       }
@@ -492,7 +498,7 @@
         bar.style.borderRadius = '6px 6px 3px 3px';
         bar.style.background = d.mins > 120 ? 'var(--danger)' : d.mins > 60 ? 'var(--warn)' : 'var(--accent)';
         bar.style.transition = 'height .4s';
-        bar.title = U.countOf(d.count, T('unit_task_one'), T('unit_task_other')) + ' · ' + U.fmtMinutes(d.mins);
+        bar.title = U.countOf(d.count, T('unit_task_one'), T('unit_task_other')) + SEP(' · ') + U.fmtMinutes(d.mins);
         barWrap.appendChild(bar);
         col.appendChild(barWrap);
         var lab = el('div');
@@ -524,7 +530,7 @@
         kv.appendChild(r);
       }
       row(T('focus_total'), U.fmtMinutes(total));
-      if (busiest && busiest.mins) row(T('grades_weakest'), U.formatDateLong(busiest.key, global.Store.settings().lang) + ' · ' + U.fmtMinutes(busiest.mins));
+      if (busiest && busiest.mins) row(T('grades_weakest'), U.formatDateLong(busiest.key, global.Store.settings().lang) + SEP(' · ') + U.fmtMinutes(busiest.mins));
       row(T('average'), U.fmtMinutes(total / 14) + ' / ' + T('day'));
       b.appendChild(kv);
 
@@ -618,7 +624,8 @@
       var todayKey = U.today();
       var list = global.Store.all('countdowns').slice().sort(function (a, x) {
         var na = U.diffDays(todayKey, a.date), nx = U.diffDays(todayKey, x.date);
-        var pa = na < 0 ? 1 : 0, px = nx < 0 ? 1 : 0;
+        /* A record without a usable date (older versions saved one) goes last. */
+        var pa = isNaN(na) ? 2 : na < 0 ? 1 : 0, px = isNaN(nx) ? 2 : nx < 0 ? 1 : 0;
         if (pa !== px) return pa - px;
         if (pa === 1) return (x.date || '') < (a.date || '') ? -1 : 1;
         return (a.date || '') < (x.date || '') ? -1 : 1;
@@ -629,12 +636,15 @@
         var g = el('div', 'grid3');
         list.forEach(function (cd) {
           var n = U.diffDays(todayKey, cd.date);
+          var noDate = isNaN(n);
           var isDone = n < 0;
-          var t = el('div', 'tile' + (isDone ? ' tile--done' : n <= 3 ? ' tile--danger' : n <= 7 ? ' tile--warn' : ''));
+          var t = el('div', 'tile' + (noDate ? '' : isDone ? ' tile--done' : n <= 3 ? ' tile--danger' : n <= 7 ? ' tile--warn' : ''));
           t.style.cursor = 'pointer';
           t.appendChild(el('div', 'tile__label', cd.title));
           var v = el('div', 'tile__value');
-          if (isDone) {
+          if (noDate) {
+            v.textContent = '—';
+          } else if (isDone) {
             v.classList.add('tile__value--done');
             v.textContent = T('countdown_done');
           } else if (n === 0) {
@@ -644,8 +654,8 @@
             v.appendChild(el('small', '', T('countdown_days')));
           }
           t.appendChild(v);
-          var metaText = U.formatDateLong(cd.date, global.Store.settings().lang);
-          if (isDone) metaText += ' · ' + String(Math.abs(n)) + T('countdown_ago');
+          var metaText = noDate ? G(T('date') + ' — ' + T('required'), T('gn_date_required')) : U.formatDateLong(cd.date, global.Store.settings().lang);
+          if (isDone) metaText += SEP(' · ') + String(Math.abs(n)) + T('countdown_ago');
           t.appendChild(el('div', 'tile__meta', metaText));
           t.addEventListener('click', function () { addDialog(cd); });
           g.appendChild(t);
@@ -666,6 +676,10 @@
           label: T('save'), primary: true, onClick: function () {
             var v = global.UI.readFields(form);
             if (!v.title) return false;
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v.date || '')) || isNaN(U.diffDays(U.today(), v.date))) {
+              global.UI.toast(G(T('date') + ' — ' + T('required'), T('gn_date_required')), 'error');
+              return false;
+            }
             if (existing) global.Store.patch('countdowns', existing.id, { title: v.title, date: v.date });
             else global.Store.add('countdowns', { title: v.title, date: v.date });
             global.App.refresh();
@@ -693,7 +707,7 @@
       var hd = c.querySelector('.card__head');
       var add = el('button', 'btn btn--sm');
       add.type = 'button';
-      add.textContent = '+ ' + T('cat_test_short');
+      add.textContent = G('+ ' + T('cat_test_short'), T('gn_add_test'));
       add.addEventListener('click', function () { global.Forms.homework(null, { category: 'test' }); });
       hd.appendChild(add);
 
@@ -816,7 +830,7 @@
         chips.style.justifyContent = 'flex-end';
         if (!free.length) chips.appendChild(el('span', 'chip chip--outline', T('none')));
         free.forEach(function (p) {
-          chips.appendChild(global.UI.chip(T('period') + ' ' + p.index + (p.start ? ' · ' + p.start : ''), { kind: 'ok' }));
+          chips.appendChild(global.UI.chip(T('period') + ' ' + p.index + (p.start ? SEP(' · ') + p.start : ''), { kind: 'ok' }));
         });
         r.appendChild(chips);
         kv.appendChild(r);
@@ -832,7 +846,8 @@
       var banner = el('div', 'banner' + (freeNow.length ? ' banner--ok' : ''));
       banner.style.marginTop = '12px';
       banner.textContent = freeNow.length
-        ? (T('cal_free') + ' — ' + T('period') + ' ' + freeNow[0].index + ' (' + freeNow[0].start + '–' + freeNow[0].end + ')')
+        ? G(T('cal_free') + ' — ' + T('period') + ' ' + freeNow[0].index + ' (' + freeNow[0].start + '–' + freeNow[0].end + ')',
+            T('cal_free') + ': ' + T('period') + ' ' + freeNow[0].index + ', ' + freeNow[0].start + '–' + freeNow[0].end)
         : T('cal_lesson');
       b.appendChild(banner);
 
@@ -932,25 +947,44 @@
         stat.appendChild(tile(T('focus_total'), U.fmtMinutes(stats.minutesTotal)));
       }
 
+      /* Remaining time comes from the stored end timestamp, not from counting
+         interval callbacks: browsers throttle or suspend timers in background
+         tabs and on a locked phone, so a tick count runs slow. */
+      function syncRemain() {
+        if (st.running && st.endAt) st.remain = Math.max(0, Math.ceil((st.endAt - Date.now()) / 1000));
+      }
+
       function tick() {
-        st.remain--;
+        syncRemain();
         if (st.remain <= 0) {
           complete();
           return;
         }
         render();
       }
+      /* The running interval calls whichever view is current, so coming back
+         to this page after navigating away shows the live time. */
+      st.onTick = tick;
+      if (!st.visBound && typeof document !== 'undefined' && document.addEventListener) {
+        st.visBound = true;
+        document.addEventListener('visibilitychange', function () {
+          if (st.running && st.onTick) st.onTick();
+        });
+      }
 
       function complete() {
         clearInterval(st.timer);
         st.timer = null;
         st.running = false;
+        st.endAt = 0;
         if (st.phase === 'focus') {
           var mins = s.pomodoroFocus;
           global.Store.add('studySessions', {
-            date: U.today(), subjectId: st.subjectId, minutes: mins,
-            start: U.nowTime(), note: 'pomodoro'
+            date: st.focusDate || U.today(), subjectId: st.subjectId, minutes: mins,
+            start: st.focusStart || U.nowTime(), note: 'pomodoro'
           });
+          st.focusStart = '';
+          st.focusDate = '';
           st.rounds++;
           st.phase = (st.rounds % 4 === 0) ? 'long' : 'break';
           if (navigator.vibrate) { try { navigator.vibrate([120, 60, 120]); } catch (e) {} }
@@ -966,12 +1000,19 @@
 
       function start() {
         if (st.running) return;
+        if (st.phase === 'focus' && !st.focusStart) {
+          st.focusStart = U.nowTime();   // when the focus session began
+          st.focusDate = U.today();
+        }
         st.running = true;
-        st.timer = setInterval(tick, 1000);
+        st.endAt = Date.now() + st.remain * 1000;
+        st.timer = setInterval(function () { if (st.onTick) st.onTick(); }, 1000);
         render();
       }
       function pause() {
+        syncRemain();
         st.running = false;
+        st.endAt = 0;
         clearInterval(st.timer);
         st.timer = null;
         render();
@@ -982,9 +1023,12 @@
         pause();
         st.phase = 'focus';
         st.remain = duration();
+        st.focusStart = '';
+        st.focusDate = '';
         render();
       });
 
+      syncRemain();
       render();
       c.appendChild(b);
       frag.appendChild(c);
@@ -1070,7 +1114,7 @@
       var h = c.querySelector('.card__head');
       var add = el('button', 'btn btn--sm btn--primary');
       add.type = 'button';
-      add.textContent = '+ ' + T('add');
+      add.textContent = G('+ ' + T('add'), T('gn_add'));
       add.addEventListener('click', function () { addSession(); });
       h.appendChild(add);
       var b = el('div', 'card__body');
@@ -1145,7 +1189,7 @@
         var subjects = global.Store.activeSubjects();
         var fS = global.UI.field({
           label: T('subject'), name: 'subjectId', type: 'select',
-          options: [{ value: '', label: '— ' + T('unassigned') + ' —' }].concat(
+          options: [{ value: '', label: G('— ' + T('unassigned') + ' —', T('gn_none')) }].concat(
             subjects.map(function (x) { return { value: x.id, label: global.Store.subjectName(x.id) }; }))
         });
         var fD = global.UI.field({ label: T('date'), name: 'date', type: 'date', value: U.today() });
@@ -1178,14 +1222,14 @@
   Tools.register({
     id: 'habit', group: 'focus', icon: 'star', accent: '#9c36b5',
     title: { en: 'Habit tracker', zh: '习惯打卡' },
-    desc: { en: 'Daily streaks that keep you honest', zh: '每日打卡与连续天数' },
+    desc: { en: 'Daily habits and streaks', zh: '每日打卡与连续天数' },
     render: function () {
       var frag = document.createDocumentFragment();
       var c = global.Views.card(T('habit') , 'star');
       var h = c.querySelector('.card__head');
       var add = el('button', 'btn btn--sm btn--primary');
       add.type = 'button';
-      add.textContent = '+ ' + T('add');
+      add.textContent = G('+ ' + T('add'), T('gn_add'));
       add.addEventListener('click', function () {
         var form = el('div', 'formgrid');
         var f = global.UI.field({ label: T('name'), name: 'name', autofocus: true, wide: true });
@@ -1336,7 +1380,7 @@
           v.style.marginLeft = '0';
           v.textContent = U.minutesToTime(t);
           r.appendChild(v);
-          r.appendChild(el('span', '', U.countOf(n, T('unit_cycle_one'), T('unit_cycle_other')) + ' · ' + (n * 1.5) + ' h'));
+          r.appendChild(el('span', '', U.countOf(n, T('unit_cycle_one'), T('unit_cycle_other')) + SEP(' · ') + (n * 1.5) + ' h'));
           out.appendChild(r);
         }
         var note = el('p', '', global.I18N.getLang() === 'zh'

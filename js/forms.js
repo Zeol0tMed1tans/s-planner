@@ -1,9 +1,13 @@
 /* S-Planner — shared forms */
 (function (global) {
   'use strict';
+  /* SEP(a): a separator built in JS; a comma in the GNOME skin. */
+  var SEP = function (a) { return global.I18N.sep(a); };
 
   var Forms = {};
   var T = function (k, v) { return global.I18N.t(k, v); };
+  /* G(original, skin): copy built inline, worded for the GNOME skin. */
+  var G = function (a, b) { return global.I18N.g(a, b); };
   var ZH = function () { return global.I18N.getLang() === 'zh'; };
 
   /* Small element helper — this file builds a lot of DOM by hand. */
@@ -81,6 +85,9 @@
     }
 
     input.addEventListener('keydown', function (e) {
+      /* The Enter that commits an IME candidate (Safari reports it as a
+         plain Enter) belongs to the IME, not to the chip list. */
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); commit(); }
       else if (e.key === 'Backspace' && !input.value && values.length) { values.pop(); render(); }
     });
@@ -95,7 +102,7 @@
       sug.style.marginBottom = '2px';
       opts.suggestions.slice(0, 10).forEach(function (s) {
         if (values.indexOf(s) >= 0) return;
-        var c = global.UI.chip('+ ' + s, {
+        var c = global.UI.chip(G('+ ' + s, s), {
           kind: 'outline',
           onClick: function () {
             if (values.indexOf(s) < 0) values.push(s);
@@ -135,6 +142,42 @@
     return global.Store.lessonsFor(dayKey).filter(function (l) { return l.subjectId === subjectId; });
   };
 
+  /* A delete syncs to every paired device and changes averages, so it is
+     never a single tap. */
+  Forms.confirmDelete = function (name, run) {
+    return global.UI.confirm({
+      title: T('delete'),
+      message: T('confirm_delete_item', { name: String(name || '').trim() || '\u2014' }),
+      confirmText: T('delete'), danger: true
+    }).then(function (yes) { if (yes) run(); return yes; });
+  };
+
+  /* Save an edit form by patching only the fields the form owns. Replacing
+     the whole record with the copy taken when the dialog opened reverted a
+     status, score or completion that arrived by sync in the meantime. If the
+     record was deleted elsewhere, ask before bringing it back. Returns false
+     when the dialog has to stay open (the question is pending). */
+  function saveEdit(collection, copy, payload, close) {
+    if (global.Store.get(collection, copy.id)) {
+      global.Store.patch(collection, copy.id, payload);
+      return true;
+    }
+    global.UI.confirm({
+      title: T('edit'),
+      message: T('edit_record_gone'),
+      confirmText: T('save')
+    }).then(function (yes) {
+      if (!yes) return;
+      Object.keys(payload).forEach(function (k) { copy[k] = payload[k]; });
+      delete copy._del;
+      global.Store.put(collection, copy);
+      close(null);
+      global.App.refresh();
+      global.UI.toast(T('toast_saved'), 'ok');
+    });
+    return false;
+  }
+
   /* ------------------------------------------------------------------ */
   /* Homework / task form                                                */
   /* ------------------------------------------------------------------ */
@@ -161,7 +204,7 @@
     form.className = 'formgrid';
 
     var subjects = global.Store.activeSubjects();
-    var subjectOpts = [{ value: '', label: '— ' + T('unassigned') + ' —' }].concat(
+    var subjectOpts = [{ value: '', label: G('— ' + T('unassigned') + ' —', T('gn_none')) }].concat(
       subjects.map(function (s) { return { value: s.id, label: global.Store.subjectName(s.id) }; })
     );
 
@@ -417,6 +460,7 @@
     subIn.className = 'input';
     subIn.placeholder = T('hw_add_subtask');
     subIn.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter' && subIn.value.trim()) {
         e.preventDefault();
         subs.push({ id: global.U.uid('st'), text: subIn.value.trim(), done: false });
@@ -446,11 +490,14 @@
       size: 'md',
       actions: [
         isNew ? null : {
-          label: T('delete'), kind: 'ghost', onClick: function () {
-            global.Store.remove('homework', h.id);
-            global.App.refresh();
-            global.UI.toast(T('toast_deleted'), 'ok');
-            return true;
+          label: T('delete'), kind: 'ghost', onClick: function (body, close) {
+            Forms.confirmDelete(h.title, function () {
+              global.Store.remove('homework', h.id);
+              close(null);
+              global.App.refresh();
+              global.UI.toast(T('toast_deleted'), 'ok');
+            });
+            return false;
           }
         },
         { label: T('cancel') },
@@ -458,7 +505,7 @@
           label: T('save'), primary: true, value: 'save', onClick: function (body, close) {
             var v = global.UI.readFields(form);
             if (!v.title || !v.title.trim()) {
-              global.UI.toast(T('hw_title') + ' — ' + T('required'), 'error');
+              global.UI.toast(G(T('hw_title') + ' — ' + T('required'), T('gn_title_required')), 'error');
               fTitle._input.focus();
               return false;
             }
@@ -481,9 +528,8 @@
               payload.status = 'todo';
               payload.createdAt = new Date().toISOString();
               global.Store.add('homework', payload);
-            } else {
-              Object.keys(payload).forEach(function (k) { h[k] = payload[k]; });
-              global.Store.put('homework', h);
+            } else if (!saveEdit('homework', h, payload, close)) {
+              return false;
             }
             global.App.refresh();
             global.UI.toast(T('toast_saved'), 'ok');
@@ -557,7 +603,7 @@
     var subjects = global.Store.activeSubjects();
     var fSubject = global.UI.field({
       label: T('subject'), name: 'subjectId', type: 'select', value: e.subjectId,
-      options: [{ value: '', label: '— ' + T('none') + ' —' }].concat(
+      options: [{ value: '', label: G('— ' + T('none') + ' —', T('gn_none')) }].concat(
         subjects.map(function (s) { return { value: s.id, label: global.Store.subjectName(s.id) }; }))
     });
 
@@ -588,19 +634,26 @@
       size: 'md',
       actions: [
         isNew ? null : {
-          label: T('delete'), kind: 'ghost', onClick: function () {
-            global.Store.remove('events', e.id);
-            global.App.refresh();
-            global.UI.toast(T('toast_deleted'), 'ok');
-            return true;
+          label: T('delete'), kind: 'ghost', onClick: function (body, close) {
+            Forms.confirmDelete(e.title, function () {
+              global.Store.remove('events', e.id);
+              close(null);
+              global.App.refresh();
+              global.UI.toast(T('toast_deleted'), 'ok');
+            });
+            return false;
           }
         },
         { label: T('cancel') },
         {
-          label: T('save'), primary: true, onClick: function () {
+          label: T('save'), primary: true, onClick: function (body, close) {
             var v = global.UI.readFields(form);
             if (!v.title || !v.title.trim()) {
-              global.UI.toast(T('title') + ' — ' + T('required'), 'error');
+              global.UI.toast(G(T('title') + ' — ' + T('required'), T('gn_title_required')), 'error');
+              return false;
+            }
+            if (v.endDate && v.endDate < (v.date || global.U.today())) {
+              global.UI.toast(T('ev_end_before_start'), 'error');
               return false;
             }
             var payload = {
@@ -617,7 +670,7 @@
               note: v.note || ''
             };
             if (isNew) global.Store.add('events', payload);
-            else { Object.keys(payload).forEach(function (k) { e[k] = payload[k]; }); global.Store.put('events', e); }
+            else if (!saveEdit('events', e, payload, close)) return false;
             global.App.refresh();
             global.UI.toast(T('toast_saved'), 'ok');
             return true;
@@ -952,12 +1005,21 @@
       size: 'md',
       actions: [
         isNew ? null : {
-          label: T('delete'), kind: 'ghost', onClick: function () {
-            try { global.Store.snapshot('pre-subject-delete'); } catch (e) {}
-            global.Store.deleteSubject(s.id);
-            global.App.refresh();
-            global.UI.toast(T('toast_deleted'), 'ok');
-            return true;
+          label: T('delete'), kind: 'ghost', onClick: function (body, close) {
+            var subjLabel = global.Store.subjectName(s.id) || s.name;
+            global.UI.confirm({
+              title: T('delete'),
+              message: T('confirm_delete_subject', { name: subjLabel }),
+              confirmText: T('delete'), danger: true
+            }).then(function (yes) {
+              if (!yes) return;
+              try { global.Store.snapshot('pre-subject-delete'); } catch (e) {}
+              global.Store.deleteSubject(s.id);
+              close(null);
+              global.App.refresh();
+              global.UI.toast(T('toast_deleted'), 'ok');
+            });
+            return false;
           }
         },
         { label: T('cancel') },
@@ -965,7 +1027,7 @@
           label: T('save'), primary: true, onClick: function () {
             var v = global.UI.readFields(form);
             if (!v.name || !v.name.trim()) {
-              global.UI.toast(T('subject_name') + ' — ' + T('required'), 'error');
+              global.UI.toast(G(T('subject_name') + ' — ' + T('required'), T('gn_subject_required')), 'error');
               return false;
             }
             /* V8.1.26 — never create a second card for a name that already
@@ -1191,7 +1253,7 @@
       var span = document.createElement('span');
       if (isExam && examMode === 'letter') {
         var L = letterInput.value;
-        span.textContent = L + '  ·  ' + global.CALC.MID[L] + '%  ·  ' + global.CALC.POINTS[L].toFixed(1) + ' pts';
+        span.textContent = L + SEP('  ·  ') + global.CALC.MID[L] + '%' + SEP('  ·  ') + global.CALC.POINTS[L].toFixed(1) + ' pts';
         preview.appendChild(span);
         preview.appendChild(global.UI.letterBadge(L));
       } else {
@@ -1212,7 +1274,8 @@
     update();
 
     return global.UI.dialog({
-      title: T('fin_enter_score') + ' · ' + item.title,
+      title: G(T('fin_enter_score') + SEP(' · ') + item.title, T('gn_enter_score')),
+      subtitle: G(undefined, item.title),
       body: form,
       size: 'sm',
       actions: [
@@ -1223,6 +1286,12 @@
             if (isExam && examMode === 'letter') {
               newScore = { letter: letterInput.value, enteredAt: new Date().toISOString() };
             } else {
+              /* Number('') is 0: an empty box must not be saved as 0 %. */
+              if (String(valueInput.value).trim() === '') {
+                global.UI.toast(T('fin_enter_score'), 'error');
+                try { valueInput.focus(); } catch (e) {}
+                return false;
+              }
               var v = Number(valueInput.value), m = Number(maxInput.value);
               if (isNaN(v) || v < 0 || isNaN(m) || m <= 0) {
                 global.UI.toast(T('calc_error'), 'error');

@@ -4,7 +4,11 @@
   var E = {};
   var encoder = new TextEncoder();
   function escapeXml(s) {
-    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    /* XML 1.0 forbids C0 controls other than tab/LF/CR, and U+FFFE/U+FFFF; a single
+       form feed or vertical tab (common in text copied from PDFs or Word for Mac)
+       made Word refuse the whole .docx. */
+    return String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
   }
   function plain(note) {

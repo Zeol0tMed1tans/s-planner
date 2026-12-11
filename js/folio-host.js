@@ -275,21 +275,31 @@
        must not linger as a second card in Notes. Only mirrored subjects
        (plannerId set) are pruned; subjects the user created inside Notes
        stay. Their pages fall back to "no subject" instead of vanishing. */
-    var liveMirror = {};
+    var liveMirror = {}, prunedAny = false;
     subjects.forEach(function (s) { liveMirror['ps_' + s.id] = true; });
-    if (Array.isArray(F.data.subjects)) {
+    /* The prune used to filter the records out of the array without a
+       tombstone and to re-file their notes without touching them: nothing was
+       saved when import was off, and another device's sync brought the subject
+       straight back. Tombstone and touch instead, so the change syncs and
+       upsertSubject() can still revive a subject the planner restores. An
+       empty planner list (Store not loaded yet) never prunes. */
+    if (subjects.length && Array.isArray(F.data.subjects)) {
       var pruned = {};
-      F.data.subjects = F.data.subjects.filter(function (fs) {
-        if (!fs || !fs.plannerId) return true;
-        if (liveMirror[fs.id]) return true;
+      F.data.subjects.forEach(function (fs) {
+        if (!fs || !fs.plannerId || fs._del || liveMirror[fs.id]) return;
         pruned[fs.id] = true;
-        return false;
+        fs._del = true; F.touch(fs);
       });
-      if (Object.keys(pruned).length && Array.isArray(F.data.notes)) {
-        F.data.notes.forEach(function (n) {
-          if (n && pruned[n.subjectId]) n.subjectId = '';
+      if (Object.keys(pruned).length) {
+        prunedAny = true;
+        (F.data.notes || []).forEach(function (n) {
+          if (n && !n._del && pruned[n.subjectId]) { n.subjectId = ''; F.touch(n); }
         });
       }
+    }
+    if (prunedAny) {
+      F.save();
+      if (F.sync && F.sync.pushSoon) F.sync.pushSoon();
     }
 
     /* Everything below is the note import, which is optional. Generated
@@ -688,6 +698,13 @@
     resume: function () {
       try {
         var f = hostEl && hostEl.shadowRoot && hostEl.shadowRoot.querySelector('iframe.galaxy-frame');
+        /* The galaxy stage stays mounted (hidden) while Notes shows the list.
+           Resuming it there kept a full WebGL loop drawing behind the list. */
+        if (f && f.parentNode && f.parentNode.hidden) return;
+        /* ...and only while Folio actually shows the galaxy view (not the reader). */
+        if (!hostEl.shadowRoot.querySelector('.note-space.is-reference-galaxy')) return;
+        /* fresh library data first; repaint() skips it when nothing changed */
+        if (w.Folio && w.Folio.refreshGalaxy) w.Folio.refreshGalaxy();
         if (f && f.contentWindow && f.contentWindow.StudyGalaxy && f.contentWindow.StudyGalaxy.resume) {
           f.contentWindow.StudyGalaxy.resume();
         }

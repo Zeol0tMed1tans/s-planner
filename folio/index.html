@@ -3492,8 +3492,14 @@ F.upsertSubject = function (id, fields) {
    ------------------------------------------------------------------ */
 F.htmlToMarkdown = function (html) {
   if (!html) return '';
-  var box = w.document.createElement('div');
-  box.innerHTML = html;
+  /* Parse in an inert document: an element of the live page loads images and
+     runs onerror handlers even while detached, so pasted or imported HTML
+     could execute script. Nodes of a createHTMLDocument() document never do. */
+  var doc = (w.document.implementation && w.document.implementation.createHTMLDocument)
+    ? w.document.implementation.createHTMLDocument('') : null;
+  if (!doc) return String(html).replace(/<[^>]*>/g, ' ').replace(/[ \t]+/g, ' ').trim();
+  var box = doc.createElement('div');
+  box.innerHTML = String(html);
 
   var out = [];
 
@@ -3727,8 +3733,53 @@ function inline(raw, ctx) {
      that '>' and '|' are still themselves; only the leaf content is escaped,
      and only once. Escaping up front turned every blockquote into a literal
      "&gt;" paragraph. */
-  var s = F.esc(raw);
-  s = s.replace(/`([^`\n]+)`/g, function (_, c) { return '<code>' + c + '</code>'; });
+  /* Every rule that emits a tag (code, image, wikilink, link) parks its HTML
+     behind a placeholder, and the placeholders are put back only at the end.
+     The rules used to run over each other's output, so a link inside an image's
+     alt text could close the attribute and inject raw attributes (stored XSS
+     through synced or imported notes). */
+  var held = [];
+  function hold(html) { held.push(html); return '\u0001' + (held.length - 1) + '\u0001'; }
+  var s = F.esc(String(raw == null ? '' : raw).replace(/\u0001/g, ''));
+  s = s.replace(/`([^`\n]+)`/g, function (_, c) { return hold('<code>' + c + '</code>'); });
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function (_, alt, src) {
+    if (!safeInlineUrl(src, true)) return alt;
+    return hold('<img src="' + src + '" alt="' + noHeld(alt) + '" loading="lazy">');
+  });
+  /* [[wikilink]] — resolved against note titles by the renderer */
+  s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, function (_, target, label) {
+    var txt = (label || target).trim();
+    var hit = ctx && ctx.resolve ? ctx.resolve(target.trim()) : null;
+    return hold('<a class="wikilink' + (hit ? '' : ' is-missing') + '" data-wiki="' +
+      noHeld(target.trim()) + '">' + inlineEmphasis(txt) + '</a>');
+  });
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_, t, href) {
+    if (!safeInlineUrl(href, false)) return t;
+    var ext = /^https?:/i.test(href) ? ' target="_blank" rel="noopener"' : '';
+    return hold('<a href="' + href + '"' + ext + '>' + inlineEmphasis(t) + '</a>');
+  });
+  s = inlineEmphasis(s);
+  for (var guard = 0; guard < 4 && s.indexOf('\u0001') >= 0; guard++) {
+    s = s.replace(/\u0001(\d+)\u0001/g, function (_, i) { return held[+i] || ''; });
+  }
+  return s;
+}
+
+/* Attribute values must never contain a placeholder: putting held HTML (with its
+   own quotes) back inside src/href/alt/data-wiki would close the attribute. The
+   text is already escaped, so an allowed URL cannot contain a raw quote. */
+function noHeld(s) { return String(s).replace(/\u0001\d*\u0001?/g, ''); }
+function safeInlineUrl(url, image) {
+  if (/[\u0001\u0000-\u001f\\]/.test(url)) return false;
+  if (/^https?:\/\//i.test(url) || /^\/\/[^\/]/.test(url)) return true;
+  if (image) { if (/^blob:/i.test(url) || /^data:image\/(png|jpe?g|gif|webp|avif|bmp|svg\+xml)[;,]/i.test(url)) return true; }
+  else if (/^mailto:/i.test(url) || url.charAt(0) === '#') return true;
+  /* Relative URL: no scheme before the first '/', '?' or '#'. */
+  return !/^[^\/?#]*:/.test(url);
+}
+
+/* Emphasis only wraps already-escaped text in tags; it never builds attributes. */
+function inlineEmphasis(s) {
   s = s.replace(/\*\*\*([^*\n]+)\*\*\*/g, '<strong><em>$1</em></strong>');
   s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
@@ -3738,22 +3789,6 @@ function inline(raw, ctx) {
   s = s.replace(/==([^=\n]+)==/g, '<mark>$1</mark>');
   /* ++underline++ — Word-style editing with safe, portable Markdown. */
   s = s.replace(/\+\+([^+\n]+)\+\+/g, '<u>$1</u>');
-  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function (_, alt, src) {
-    if (!/^(https?:|data:)/i.test(src)) return alt;
-    return '<img src="' + src + '" alt="' + alt + '" loading="lazy">';
-  });
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_, t, href) {
-    if (!/^(https?:|mailto:|#)/i.test(href)) return t;
-    var ext = /^https?:/i.test(href) ? ' target="_blank" rel="noopener"' : '';
-    return '<a href="' + href + '"' + ext + '>' + t + '</a>';
-  });
-  /* [[wikilink]] — resolved against note titles by the renderer */
-  s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, function (_, target, label) {
-    var txt = (label || target).trim();
-    var hit = ctx && ctx.resolve ? ctx.resolve(target.trim()) : null;
-    return '<a class="wikilink' + (hit ? '' : ' is-missing') + '" data-wiki="' +
-      F.esc(target.trim()) + '">' + txt + '</a>';
-  });
   return s;
 }
 
@@ -3984,6 +4019,7 @@ F.renderMarkdown = function (src, ctx) {
     var ph = t.match(/^\u0000F(\d+)\u0000$/);
     if (ph) {
       var f = fences[+ph[1]];
+      if (!f) { i++; continue; }
       if (f.lang === 'sheet') { out.push(F.sheetHtml(f.code)); i++; continue; }
       if (f.lang === 'chart') { out.push(F.chartHtml(f.code)); i++; continue; }
       out.push('<pre><code' + (f.lang ? ' class="lang-' + F.esc(f.lang) + '"' : '') + '>' +
@@ -4051,7 +4087,16 @@ F.renderMarkdown = function (src, ctx) {
       }
       /* renderMarkdown returns { html, headings }, not a string — splicing
          the object in printed [object Object] where the quote should be. */
-      out.push('<blockquote>' + F.renderMarkdown(q.join(String.fromCharCode(10)), ctx).html + '</blockquote>');
+      /* a fence inside a quote was lifted with its '> ' prefixes; put it back
+         without them so the nested render sees a normal fence */
+      var qs = q.join('\n').replace(/\u0000F(\d+)\u0000/g, function (_, n) {
+        var fq = fences[+n];
+        if (!fq) return '';
+        return '```' + fq.lang + '\n' + fq.code.split('\n').map(function (l) {
+          return l.replace(/^\s*>\s?/, '');
+        }).join('\n').replace(/\n$/, '') + '\n```';
+      });
+      out.push('<blockquote>' + F.renderMarkdown(qs, ctx).html + '</blockquote>');
       continue;
     }
 
@@ -4275,13 +4320,17 @@ S.pull = function () {
     var changed = false;
 
     (j.rows || []).forEach(function (row) {
-      var coll = COLLECTIONS[row.collection];
-      if (!coll) return;                    /* the planner's own rows — not ours */
+      /* Own keys only: a row whose collection is "constructor" or "__proto__"
+         resolved to an Object.prototype member and threw on list.length,
+         aborting the whole pull on every device. */
+      var coll = row && Object.prototype.hasOwnProperty.call(COLLECTIONS, row.collection) ? COLLECTIONS[row.collection] : null;
+      if (!coll || !Array.isArray(F.data[coll])) return;   /* the planner's own rows — not ours */
       if (row.device && row.device === F.cfg.deviceId) {
         /* our own echo: still advance, but do not re-apply */
         return;
       }
-      var p = row.payload || {};
+      var p = row.payload && typeof row.payload === 'object' ? row.payload : {};
+      if (Object.prototype.hasOwnProperty.call(p, '__proto__')) { p = Object.assign({}, p); delete p['__proto__']; }
       var rev = Number(row.rev) || 0;
       var list = F.data[coll];
       var id = row.record_id;
@@ -4609,6 +4658,7 @@ F.dialog = function (opts) {
     if (opts.onClose) opts.onClose();
   }
   function onKey(e) {
+    if (e.isComposing || e.keyCode === 229) return;   /* IME candidate window owns Esc */
     if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); }
   }
   scrim.addEventListener('click', function (e) { if (e.target === scrim) close(); });
@@ -4919,6 +4969,11 @@ function renderReader() {
     renderConstellation();
     return;
   }
+  /* Leaving the galaxy by any route (library nav, search, opening a note), not
+     only its List button: the galaxy stage lives on #app, outside this box, so
+     clearing the box left the WebGL loop drawing behind the list. destroy()
+     hides the stage and pauses the frame; the next home render remounts it. */
+  if (F.cloud && typeof F.cloud.destroy === 'function') F.cloud.destroy();
   box.innerHTML = '';
   box.className = 'scroll';
   if (crumb) crumb.innerHTML = '';
@@ -7412,9 +7467,14 @@ function renderNoteCloud() {
   var subjects = F.visibleSubjects(), notes = visibleNotes();
   var last = F.note(F.data.settings.lastNote);
   if (last && !notes.some(function (n) { return n.id === last.id; })) last = null;
+  /* The galaxy always shows the whole visible library: the list's search text
+     and subject filter used to shrink it to the matching notes, so stars showed
+     wrong note counts and the other notes disappeared from the 3D view. */
+  var galaxyNotes = F.notesFor('all').slice().sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
   F.renderCloud3D({
     box: box,
     notes: notes,
+    galaxyNotes: galaxyNotes,
     subjects: subjects,
     subject: UI.subject,
     query: UI.q,
@@ -7458,6 +7518,13 @@ function renderNoteCloud() {
   });
 }
 function renderConstellation() { renderNoteCloud(); }
+F.refreshGalaxy = function () {
+  try {
+    if (!F.refreshGalaxyData || !F.data) return;
+    var g = F.notesFor('all').slice().sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
+    F.refreshGalaxyData(g, F.visibleSubjects());
+  } catch (e) {}
+};
 
 function renderLegacyAtlas() {
   var box = $('#readerScroll');
@@ -8292,8 +8359,18 @@ function dialogNote(existing, defaults) {
       onSave: function (patch) {
         if (existing) {
           patch.generated = false;
-          F.updateNote(existing.id, patch);
-          UI.noteId = existing.id;
+          if (F.updateNote(existing.id, patch)) UI.noteId = existing.id;
+          else {
+            /* The note was deleted (often by sync from another device) while
+               this editor was open. Saving silently did nothing and the typed
+               text was gone once the draft was cleared, so keep it as a new
+               note instead (a fresh id, because the old one is a tombstone). */
+            var keep = {};
+            ['kind', 'starred', 'due', 'mastery', 'progress', 'biome', 'order', 'attachments',
+              'fileName', 'fileType', 'fileSize', 'fileId'].forEach(function (k) { if (existing[k] != null) keep[k] = existing[k]; });
+            UI.noteId = F.addNote(Object.assign(keep, patch)).id;
+            F.toast(nsText('这篇笔记已在别处删除，你的修改已另存为新笔记。', 'This note was deleted elsewhere. Your changes were saved as a new note.'));
+          }
         } else {
           var n = F.addNote(patch);
           UI.noteId = n.id;
@@ -8699,6 +8776,7 @@ function palette() {
     D.removeEventListener('keydown', onKey, true);
   }
   function onKey(e) {
+    if (e.isComposing || e.keyCode === 229) return;   /* IME candidate window owns Esc */
     if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }

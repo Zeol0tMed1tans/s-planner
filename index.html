@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
 <title>S-Planner</title>
 <meta name="description" content="S-Planner — a study operating system for high school: timetable, homework, grades and 41 study tools, synced across your laptop and phone.">
-<meta name="author" content="Sam Jiang">
+<meta name="author" content="[Author 1], [Author 2], [Author 3], [Author 4]">
 <meta name="theme-color" content="#f2f4f8">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07080d">
 <meta name="color-scheme" content="light dark">
@@ -74,8 +74,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="apple-touch-icon" sizes="167x167" href="icons/apple-touch-icon-167.png">
 <link rel="apple-touch-icon" sizes="152x152" href="icons/apple-touch-icon-152.png">
-<link rel="preload" href="js/halcyon-bundle.js?v=2026-12-06.111" as="script">
-<link rel="stylesheet" href="css/app.min.css?v=2026-12-06.111">
+<link rel="preload" href="js/halcyon-bundle.js?v=2026-12-10.116" as="script">
+<link rel="stylesheet" href="css/app.min.css?v=2026-12-10.116">
 <style>
   html, body { margin: 0; padding: 0; }
   /* Pre-boot splash: shown until App.init() paints the real shell. */
@@ -84,6 +84,8 @@
           font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #0f1626;
           transition: opacity .12s ease; }
   html[data-theme="dark"] #boot { background: #07080d; color: #f4f6fb; }
+  html[data-skin="gnome"] #boot { background: #fafafb; color: rgba(0,0,6,.8); }
+  html[data-skin="gnome"][data-theme="dark"] #boot { background: #222226; color: #fff; }
   #boot.is-gone { opacity: 0; pointer-events: none; }
   #boot .b-mark { animation: bootPulse 1.6s ease-in-out infinite; }
   #boot .b-name { font-size: 17px; font-weight: 650; letter-spacing: .2px; }
@@ -96,6 +98,7 @@
           background: #fff; box-shadow: 0 12px 40px rgba(20,28,50,.14); line-height: 1.55; }
 </style>
 <script>try{var _t=localStorage.getItem('sp.theme');if(_t==='dark'||(!_t&&matchMedia&&matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
+<script>try{if(localStorage.getItem('sp.skin')==='gnome'){var d=document.documentElement;d.setAttribute('data-skin','gnome');var a=localStorage.getItem('sp.gnaccent');if(a)d.setAttribute('data-gn-accent',a);var l=document.createElement('link');l.id='gnome-css';l.rel='stylesheet';l.setAttribute('blocking','render');l.href='css/gnome.min.css?v=2026-12-10.116';document.head.appendChild(l);}}catch(e){}</script>
 </head>
 <body>
 
@@ -133,8 +136,8 @@
 <div id="toastRoot" class="toastroot" role="status" aria-live="polite"></div>
 
 <!-- Production shell: css/app.min.css + js/halcyon-bundle.js (bundles js/app.js) -->
-<script src="js/build.js?v=2026-12-06.111" defer></script>
-<script src="js/halcyon-bundle.js?v=2026-12-06.111" defer></script>
+<script src="js/build.js?v=2026-12-10.116" defer></script>
+<script src="js/halcyon-bundle.js?v=2026-12-10.116" defer></script>
 
 <script>
   /* Remove the splash as soon as the shell has rendered (or after 20s as a safety net). */
@@ -219,7 +222,16 @@
           if (k && k.indexOf('samsplanner') === 0) {
             var v = localStorage.getItem(k) || '';
             bytes += v.length;
-            try { var p = JSON.parse(v); if (p && Array.isArray(p.records)) records += p.records.length; } catch (e) {}
+            /* The main file holds one array per collection; count their
+               entries (periods are factory rows, tombstones are deletes). */
+            if (k === 'samsplanner.data.v1') {
+              try {
+                var p = JSON.parse(v);
+                if (p && typeof p === 'object') Object.keys(p).forEach(function (c) {
+                  if (c !== 'periods' && c !== '_tombstones' && Array.isArray(p[c])) records += p[c].length;
+                });
+              } catch (e) {}
+            }
           }
         }
       } catch (e) {}
@@ -273,15 +285,130 @@
       } catch (e) {}
       return 'unknown';
     }
-    document.addEventListener('DOMContentLoaded', function () {
-      setTimeout(function () {
-        if (hasUI() || document.getElementById('safe-mode')) return;
+    /* Build stamps are YYYY-MM-DD.N. Compare them in order (date, then N);
+       returns 0 when either stamp is unreadable, so nothing acts on it. */
+    function cmpBuild(a, b) {
+      var ma = /^(\d{4}-\d{2}-\d{2})\.(\d+)$/.exec(String(a || ''));
+      var mb = /^(\d{4}-\d{2}-\d{2})\.(\d+)$/.exec(String(b || ''));
+      if (!ma || !mb) return 0;
+      if (ma[1] !== mb[1]) return ma[1] < mb[1] ? -1 : 1;
+      return Number(ma[2]) - Number(mb[2]);
+    }
+    var MAX_BUILD_KEY = 'sp.build.maxBooted';
+    var userActed = false;
+    ['pointerdown', 'keydown'].forEach(function (t) {
+      window.addEventListener(t, function () { userActed = true; }, { capture: true, once: true });
+    });
+
+    /* Once the shell has painted: this build works, so remember it as the
+       newest one seen, allow a later failure of the same build to retry the
+       cache clear, and drop the one-shot ?u= update marker from the address
+       (left in place, every later relaunch skipped the cache-first shell). */
+    function onBooted() {
+      var stamp = buildStamp();
+      try {
+        var max = localStorage.getItem(MAX_BUILD_KEY) || '';
+        if (stamp !== 'unknown' && (!max || cmpBuild(stamp, max) > 0)) localStorage.setItem(MAX_BUILD_KEY, stamp);
+        localStorage.removeItem('boot.recover.' + stamp);
+      } catch (e) {}
+      try {
+        var here = new URL(location.href);
+        if (here.searchParams.has('u') && history.replaceState) {
+          here.searchParams.delete('u');
+          history.replaceState(history.state, '', here.pathname + here.search + here.hash);
+        }
+      } catch (e) {}
+    }
+
+    /* Downgrade guard. A phone that has already run a newer build must not
+       quietly keep running an older one (a stale cache bucket or an old
+       worker). Ask the network which build is current; only when it is newer
+       than this page, clear the app caches (never localStorage) and reload
+       once. One attempt per stamp, never offline, never after the user has
+       started using the page. A server that really serves an older build is
+       then simply accepted. */
+    function downgradeGuard() {
+      var stamp = buildStamp(), max = '';
+      try { max = localStorage.getItem(MAX_BUILD_KEY) || ''; } catch (e) { return; }
+      if (!max || cmpBuild(stamp, max) >= 0 || navigator.onLine === false) return;
+      var flag = 'boot.downgrade.' + stamp;
+      try { if (localStorage.getItem(flag) === '1') return; localStorage.setItem(flag, '1'); } catch (e) { return; }
+      var url = 'version.json?ts=' + Date.now();
+      try {
+        var sc = new URL(location.href).searchParams.get('sharecode');
+        if (sc) url += '&sharecode=' + encodeURIComponent(sc);
+      } catch (e) {}
+      var ctl = null;
+      try { ctl = new AbortController(); setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 6000); } catch (e) {}
+      fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+        return r.ok ? r.json() : null;
+      }).then(function (j) {
+        if (!j || cmpBuild(String(j.build || ''), stamp) <= 0 || userActed) return;
+        clearShellCaches().then(function () {
+          try {
+            var target = new URL(location.href);
+            target.searchParams.set('u', Date.now());
+            location.replace(target.href);
+          } catch (e) { location.reload(); }
+        });
+      }).catch(function () { /* offline or blocked: keep running this build */ });
+    }
+
+    /* A newer worker left `waiting` keeps the old one in charge for as long
+       as any window stays open, which on a home-screen app can be weeks. At
+       the start of a launch nothing has been typed yet, so let it take over
+       now and reload once, instead of only after an explicit Update now. If
+       the user has already started using the page, the switch waits for the
+       next launch. */
+    function activateWaitingWorker() {
+      if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
+      var key = 'sp.sw.coldActivate';
+      try { if (sessionStorage.getItem(key) === '1') return; } catch (e) { return; }
+      navigator.serviceWorker.getRegistration().then(function (reg) {
+        /* Only before the shell has painted: nothing can be lost yet. */
+        if (!reg || !reg.waiting || !reg.active || hasUI() || userActed) return;
+        var waiting = reg.waiting;
+        /* Only a NEWER build may take over. A worker installed while the
+           server briefly served an older sw.js (backup lag, rollback) would
+           otherwise replace this build at launch: the phone downgrade. */
+        var ch = new MessageChannel(), done = false;
+        ch.port1.onmessage = function (ev) {
+          if (done) return; done = true;
+          var m = /-(\d{8})(\d+)$/.exec(String(ev.data && ev.data.version || ''));
+          var c = /^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/.exec(buildStamp());
+          if (!m || !c) return;
+          var wDay = m[1], cDay = c[1] + c[2] + c[3];
+          var newer = wDay > cDay || (wDay === cDay && Number(m[2]) > Number(c[4]));
+          if (!newer || hasUI() || userActed) return;
+          try { sessionStorage.setItem(key, '1'); } catch (e) { return; }
+          navigator.serviceWorker.addEventListener('controllerchange', function () {
+            if (userActed) return;
+            location.reload();
+          });
+          waiting.postMessage({ type: 'SKIP_WAITING' });
+        };
+        setTimeout(function () { done = true; }, 800);
+        waiting.postMessage({ type: 'GET_VERSION' }, [ch.port2]);
+      }).catch(function () {});
+    }
+    try { activateWaitingWorker(); } catch (e) {}
+    try { downgradeGuard(); } catch (e) {}
+
+    function watchdog() {
+        if (hasUI()) { onBooted(); return; }
+        if (document.getElementById('safe-mode')) return;
         /* Never interrupt a page that is still loading: on a slow or
            intercepted network the scripts can legitimately take longer, and
            clearing caches mid-download makes the next load worse, not better.
            Only a page whose loading has FINISHED without producing any UI is
-           actually broken. */
-        if (document.readyState !== 'complete') return;
+           actually broken. Check again once it has. */
+        if (document.readyState !== 'complete') {
+          window.addEventListener('load', function () { setTimeout(watchdog, 4000); }, { once: true });
+          return;
+        }
+        /* Offline, a cache clear only throws away the shell this launch
+           needs; the next attempt would have nothing to start from. */
+        if (navigator.onLine === false) { safeMode('offline'); return; }
         var stamp = buildStamp();
         var tried = false;
         try { tried = localStorage.getItem('boot.recover.' + stamp) === '1'; } catch (e) {}
@@ -297,7 +424,13 @@
         } else {
           safeMode('cache cleared, still not rendering');
         }
-      }, 15000);
+    }
+    document.addEventListener('DOMContentLoaded', function () {
+      /* Record a successful boot as soon as the shell paints. */
+      var seen = setInterval(function () {
+        if (hasUI()) { clearInterval(seen); onBooted(); }
+      }, 250);
+      setTimeout(function () { clearInterval(seen); watchdog(); }, 15000);
     });
   })();
 </script>

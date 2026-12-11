@@ -219,7 +219,7 @@
       : 'Okay, you found it. Hit confirm and the whole app goes 67: rainbow 67s bounce across the screen, every number turns into 67, and six seven / SIXSEVEN / SIX七 take over. Your courses, homework, notes and grades stay exactly as they were — this is just a joke. Done laughing? Tap the huge red STOP 67 at the top and everything snaps back. And tap any floating 67 to split it into two — the more you tap, the crazier it gets (capped at 80, nothing can break).';
     return global.UI.dialog({
       title: T('e67_title'),
-      subtitle: '67 👀',
+      subtitle: global.I18N.skin() ? '67' : '67 👀',
       body: '<p class="dlg__text">' + global.UI.escapeHtml(message) + '</p>',
       size: 'sm',
       actions: [

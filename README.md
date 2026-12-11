@@ -1,29 +1,92 @@
-# S-Planner (V9.0)
+# S-Planner
 
 MAIN Developer:SamJiang (most versions), V9.1.0 Developer: Allen, Special contributor: Henry
 
-Local-first study operating system for high school (build `2026-12-06.111`), featuring master timetable management, homework tracking, weighted/SHSID GPA calculation, Folio Shadow-DOM Notes with a 300,040-star WebGL2 Andromeda (M31 + M110) visualizer, on-device WebAssembly timetable OCR, and 42 study tools.
+A local-first study planner for high school: timetable, homework, grades and GPA, notes (Folio) and a set of study tools. It runs as a static PWA. Data lives in the browser (`localStorage`) and syncs between paired devices through a small relay.
 
-## Directory Structure
+Authors: see `js/authors.js` (up to four names; empty slots are hidden in the app).
 
-- `index.html`, `sw.js`, `manifest.webmanifest`, `version.json` — App shell, dynamic PWA manifest, safe-mode boot watchdog, and cache-first service worker.
-- `css/` — Full stylesheet (`app.css`) and production bundle (`app.min.css`).
-- `js/` — Modular vanilla ES5 client architecture:
-  - `store.js`, `sync.js`, `transfer.js` — Lamport-clock local-first store (`localStorage`), HTTP/SSE + cloud sync engine, and pairing-code File Transfer Station.
-  - `app.js`, `views.js`, `forms.js`, `ui.js`, `theme.js`, `i18n.js` — Router, views (Calendar, Homework, Finished, Grades), forms, theming, and EN/ZH localization.
-  - `calc.js`, `shsid-gpa.js`, `scicalc.js` — School grading bands, SHSID GPA estimator, and recursive-descent `fx-999` scientific math parser.
-  - `tools.js`, `tools-math.js`, `tools-learn.js`, `tools-extra.js` — 42 active study tools across 6 categories.
-  - `timetable-ocr.js`, `vendor/` — On-device canvas preprocessing pipeline + PDF.js vendor worker.
-  - `folio-host.js`, `halcyon-bundle.js`, `build.js`, `release.js`, `logo.js`, `e67.js` — Shadow-DOM Folio host, production JS bundle, release history, and utilities.
-- `folio/` — Standalone/embedded Folio Notes workspace, `.docx`/`.md` exporter, and WebGL2 Andromeda (`andromeda-m31.bin` + `galaxy-engine.js`) renderer.
-- `icons/` — SVG and PNG PWA icons.
+## Run it
 
-## Running Locally
-
-Serve the root folder over any static HTTP server:
+Any static server works:
 
 ```bash
-python3 -m http.server 8080
+npm run serve
 ```
 
-Then open `http://localhost:8080` in your browser. All planner data is stored locally in `localStorage` offline without requiring a backend relay.
+Then open http://localhost:8080. Nothing needs to be built to run the committed files.
+
+## Build
+
+The browser loads built files, so rebuild after changing anything in `js/`, `css/` or `folio/`.
+
+```bash
+npm install
+```
+
+```bash
+npm run build
+```
+
+`build-tools/build.mjs` does the following:
+
+- Concatenates and minifies the boot modules into `js/halcyon-bundle.js`. The module order is the `HALCYON` list in the script.
+- Minifies `css/app.css` to `css/app.min.css` and `css/gnome.css` to `css/gnome.min.css`.
+- Writes one build id (`YYYY-MM-DD.N`) into `js/build.js`, the `?v=` query strings in `index.html`, the service worker `VERSION` in `sw.js`, and `version.json`.
+
+`npm run build:check` builds in memory and writes nothing.
+
+`npm run build` first rebuilds Notes (Folio): `build-tools/build-folio.mjs` turns `folio/index.html`, `folio/editor.js`, `folio/export.js` and `js/folio-host.js` into `folio/folio.js` and `folio/folio-bundle.js`. Run it alone with `npm run build:folio`.
+
+### Rust / WebAssembly
+
+The timetable OCR image passes run in a small Rust core compiled to WebAssembly: grayscale, dark-mode inversion, local contrast normalisation, sharpening, deskew and table rule detection. That is about 35 times faster than the JavaScript version on a 2000×1500 photo.
+
+- Source: `build-tools/rust/sp-core`
+- Output: `wasm/sp_core.wasm` and `wasm/sp_core.simd.wasm`, the SIMD build, used where the browser supports it.
+- Loader: `js/core-wasm.js`. If the module cannot load, the JavaScript version in `js/timetable-ocr.js` runs instead. Both produce identical output.
+
+Building it needs rustup with the `wasm32-unknown-unknown` target:
+
+```bash
+rustup target add wasm32-unknown-unknown
+```
+
+```bash
+npm run wasm
+```
+
+`npm test` checks, byte for byte, that the WebAssembly and JavaScript versions agree, and prints timings.
+
+## Interface style
+
+Settings has an Interface Style choice:
+
+- **S-Planner (original):** the default look.
+- **GNOME:** a flat libadwaita-style skin.
+
+The skin lives in `css/gnome.css`, with every rule scoped under `html[data-skin="gnome"]`. It loads only when chosen, and the choice is stored per device.
+
+## Layout
+
+- `index.html`, `sw.js`, `manifest.webmanifest`, `version.json`: app shell, service worker and update metadata.
+- `js/`: the planner, in plain ES5 modules that attach to `window`.
+  - Data: `store.js`, `sync.js`, `transfer.js`
+  - App shell, views and forms: `app.js`, `views.js`, `forms.js`, `ui.js`, `theme.js`, `i18n.js` (English and Chinese)
+  - Grades: `calc.js`, `shsid-gpa.js`
+  - Scientific calculator: `scicalc.js`
+  - Tools: `tools*.js`
+  - Timetable import and OCR: `timetable-*.js`
+  - Notes host: `folio-host.js`
+- `folio/`: the Notes app and the galaxy view.
+- `css/`: stylesheets.
+- `wasm/`, `build-tools/rust/`: the Rust core.
+- `js/vendor/`: third-party code. pdf.js, and tesseract.js 5.1.1 with its LSTM cores and the English and Simplified Chinese language data. Their licences are in the same folders.
+
+## Deploying
+
+The site is served by WorkBuddy from two hosts: a main server and a backup that takes over when the main one fails.
+
+- Deploy the same build to both at the same time.
+- Commit the built files (`js/halcyon-bundle.js`, `css/*.min.css`, `wasm/*.wasm`, `folio/folio*.js`). The host runs no build step.
+- Don't change the host names, sharecodes, sync relay list or manifest ids.

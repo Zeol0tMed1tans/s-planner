@@ -116,24 +116,51 @@
       else { range.selectNodeContents(rich); range.collapse(false); }
       range.collapse(true); return range;
     }
-    function rememberSelection() {
+    /* The editor lives inside the host's shadow root. There window.getSelection()
+       reports the shadow host in WebKit and Chromium, so every "is the caret in
+       the page?" check failed and formatting landed at the end of the note.
+       Chromium exposes ShadowRoot.getSelection(); Safari 17+ and Firefox expose
+       Selection.getComposedRanges(); Firefox also returns inner nodes directly. */
+    function getSel() {
+      var root = rich.getRootNode ? rich.getRootNode() : D;
+      if (root !== D && typeof root.getSelection === 'function') return root.getSelection();
       var sel = w.getSelection();
+      if (!sel || root === D || !sel.rangeCount || typeof sel.getComposedRanges !== 'function') return sel;
+      var first = sel.getRangeAt(0);
+      if (rich.contains(first.commonAncestorContainer)) return sel;
+      var sr = null;
+      try { sr = sel.getComposedRanges({ shadowRoots: [root] })[0]; }
+      catch (e) { try { sr = sel.getComposedRanges(root)[0]; } catch (e2) {} }
+      if (!sr) return sel;
+      var range = D.createRange();
+      try { range.setStart(sr.startContainer, sr.startOffset); range.setEnd(sr.endContainer, sr.endOffset); }
+      catch (e) { return sel; }
+      return {
+        rangeCount: 1, anchorNode: sr.startContainer,
+        getRangeAt: function () { return range; },
+        removeAllRanges: function () { sel.removeAllRanges(); },
+        addRange: function (r) { sel.addRange(r); },
+        toString: function () { return range.toString(); }
+      };
+    }
+    function rememberSelection() {
+      var sel = getSel();
       if (!sel || !sel.rangeCount) return;
       var range = sel.getRangeAt(0);
       if (!rich.contains(range.commonAncestorContainer)) return;
       savedRange = containingIsland(range) ? rangeAfterIsland(containingIsland(range)) : range.cloneRange();
     }
     function ensureRichSelection() {
-      var sel = w.getSelection(), range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+      var sel = getSel(), range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
       if (!range || !rich.contains(range.commonAncestorContainer) || containingIsland(range)) {
         rich.focus(); range = savedRange || rangeAfterIsland(null);
         if (containingIsland(range)) range = rangeAfterIsland(containingIsland(range));
-        sel = w.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+        sel = getSel(); sel.removeAllRanges(); sel.addRange(range);
       }
     }
     function selectionOffsets() {
       if (!friendly()) return { start: area.selectionStart, end: area.selectionEnd };
-      var sel = w.getSelection();
+      var sel = getSel();
       if (!sel || !sel.rangeCount) return { start: 0, end: 0 };
       var range = sel.getRangeAt(0);
       if (!rich.contains(range.commonAncestorContainer)) return { start: 0, end: 0 };
@@ -157,7 +184,7 @@
         range.setStart(startNode, Math.min(startAt, startNode.nodeValue.length));
         if (endNode) range.setEnd(endNode, Math.min(endAt, endNode.nodeValue.length)); else range.collapse(false);
       }
-      var sel = w.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      var sel = getSel(); sel.removeAllRanges(); sel.addRange(range);
     }
     function richHtml(markdown) {
       /* Charts, sheets and tables are non-editable visual islands. Their raw
@@ -198,7 +225,7 @@
            inside an h2. Direct Range insertion also works after a modal dialog,
            where Chromium sometimes rejects execCommand('insertHTML'). */
         ensureRichSelection();
-        var sel = w.getSelection(), range = sel.getRangeAt(0);
+        var sel = getSel(), range = sel.getRangeAt(0);
         var node = range.startContainer, element = node.nodeType === 1 ? node : node.parentElement;
         var block = element && element.closest ? element.closest('.word-embedded,p,h1,h2,h3,h4,h5,h6,blockquote') : null;
         if (block && rich.contains(block)) {
@@ -218,7 +245,7 @@
          code element. Wrap only the selected text nodes, preserving valid
          document structure and every unselected block. */
       ensureRichSelection();
-      var sel = w.getSelection(), range = sel.getRangeAt(0);
+      var sel = getSel(), range = sel.getRangeAt(0);
       if (range.collapsed) {
         var single = h(tagName, null, 'text'); range.insertNode(single);
         range.selectNodeContents(single); sel.removeAllRanges(); sel.addRange(range); afterRichCommand(true); return;
@@ -457,7 +484,7 @@
         else if (prefix === '1. ') command('insertOrderedList');
         else if (prefix === '- [ ] ') {
           command('insertUnorderedList');
-          var sel = w.getSelection(), li = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement).closest('li');
+          var sel = getSel(), li = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement).closest('li');
           if (li && !/^[☐☑✓]/.test(li.textContent)) { li.insertBefore(D.createTextNode('☐ '), li.firstChild); afterRichCommand(true); }
         } else command('formatBlock', 'blockquote');
         return;
@@ -639,7 +666,7 @@
       });
     }));
     clipboard.appendChild(button('Copy', 'copy', 'Copy the selection, or the whole document', function () {
-      var text = friendly() ? String(w.getSelection() || '') || rich.innerText : area.value.slice(area.selectionStart, area.selectionEnd) || area.value;
+      var text = friendly() ? String(getSel() || '') || rich.innerText : area.value.slice(area.selectionStart, area.selectionEnd) || area.value;
       if (!text) { F.toast('There is nothing to copy'); return; }
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(function () { F.toast('Copied'); })
@@ -745,9 +772,9 @@
     findGroup.appendChild(button('Replace', 'replace-one', 'Replace the current match', function () {
       if (!findInput.value) return;
       if (friendly()) {
-        var selected = String(w.getSelection() || '');
+        var selected = String(getSel() || '');
         if (selected.toLowerCase() !== findInput.value.toLowerCase()) findNext();
-        if (String(w.getSelection() || '').toLowerCase() === findInput.value.toLowerCase()) command('insertText', replaceInput.value);
+        if (String(getSel() || '').toLowerCase() === findInput.value.toLowerCase()) command('insertText', replaceInput.value);
         return;
       }
       var selectedText = area.value.slice(area.selectionStart, area.selectionEnd);
@@ -868,7 +895,7 @@
     area.addEventListener('input', onInput); rich.addEventListener('input', onInput);
     [title, tags].forEach(function (input) { input.addEventListener('input', markDirty); });
     subject.addEventListener('change', markDirty);
-    title.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); focusBody(); } });
+    title.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); focusBody(); } });
     rich.addEventListener('paste', function (e) {
       var cd = e.clipboardData; if (!cd) return;
       e.preventDefault();
@@ -884,6 +911,9 @@
       insertText(md); F.toast('Rich text converted safely');
     });
     function onBodyKeydown(e) {
+      /* Chinese/Japanese IME: Enter, Tab and Escape while composing belong to the
+         candidate window (Safari reports keyCode 229 right after compositionend). */
+      if (e.isComposing || e.keyCode === 229) return;
       var meta = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
       if (meta && (key === 's' || e.key === 'Enter')) { e.preventDefault(); save(); return; }
       if (meta && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
@@ -917,6 +947,7 @@
 
     var foot = [];
     if (existing) foot.push(button('Delete', 'delete-note', 'Delete this note', function () {
+      isDirty = false; clearTimeout(draftTimer);
       try { localStorage.removeItem(draftKey); } catch (e) {}
       opts.onDelete(); d.close();
     }, 'word-footer-danger'));
@@ -926,8 +957,20 @@
 
     d = F.dialog({
       title: existing ? 'Edit document' : 'New document',
-      body: root, foot: foot, cls: 'panel--word'
+      body: root, foot: foot, cls: 'panel--word',
+      onClose: function () {
+        flushDraft();
+        w.removeEventListener('pagehide', flushDraft);
+        D.removeEventListener('visibilitychange', onHidden);
+      }
     });
+    /* The draft is written 350ms after the last keystroke. Closing the tab,
+       switching apps on iOS/Android or the OS killing a backgrounded PWA inside
+       that window lost the last words, so flush it synchronously as well. */
+    function flushDraft() { if (isDirty) saveDraft(); }
+    function onHidden() { if (D.visibilityState === 'hidden') flushDraft(); }
+    w.addEventListener('pagehide', flushDraft);
+    D.addEventListener('visibilitychange', onHidden);
     history = [snapshot()]; historyAt = 0;
     setMode(editingMode);
     applyFont(); updateCounts(); updateHistoryButtons(); showTab('home');

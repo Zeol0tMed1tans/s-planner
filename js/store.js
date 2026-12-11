@@ -40,7 +40,7 @@
   var listeners = [];
   var revCounter = 0;
   var saveTimer = null;
-  var meta = { deviceId: '', deviceName: '', rev: 0, cursor: 0, lastBackup: '', lastSync: 0, email: '', syncEnabled: false };
+  var meta = { deviceId: '', deviceName: '', rev: 0, cursor: 0, lastBackup: '', lastSync: 0, email: '', syncEnabled: false, rotationRecoveryV1: false };
   var data = null;
   /* What the last load had to do to keep the data: '' when nothing was
      wrong, otherwise 'rescued' (the blob was unreadable) or
@@ -325,58 +325,16 @@
     if (changed) n.scores++;
   }
 
-  /* V8.1.22 — exact duplicate subjects. Two identical names must never
-     exist as two cards: the most recently edited card wins, every lesson
-     and homework reference moves with it, the duplicate disappears.
-     Called at every normalize() AND after every sync merge, so a duplicate
-     arriving from another device dies the moment it lands. */
+  /* Automatic subject dedupe is retired. It merged by name alone (ignoring the
+     course code that keeps two sections apart), dropped the duplicate without a
+     tombstone, rewrote only some references and never stamped them, so two
+     paired devices each deleted the other's card and never converged. Possible
+     duplicates are now only reported (findSubjectDuplicates) and merged by the
+     user through Store.mergeSubjects, which tombstones the source with
+     `mergedInto` and moves every reference with a revision. The function stays
+     so older call sites keep working; it never changes data. */
   function dedupeSubjects(d) {
-    /* V8.1.22 — exact duplicate subjects. Two identical names must never
-       exist as two cards: they happen when an import reuses by exact name
-       on one device and a rename lands on another. The card with the most
-       recent edit wins (its info is the newest), every lesson/homework
-       reference moves to it, and the duplicate disappears. Matching is on
-       the trimmed, case-folded name (or the Chinese name when present). */
-    var byNameKey = {};
-    d.subjects.forEach(function (s) {
-      if (!s) return;
-      /* A subject matches another when ANY of its names matches: the English
-         name OR the Chinese alias. Two cards that differ only by which alias
-         field was filled used to produce different keys and never merged. */
-      var names = [String(s.name || '').trim().toLowerCase(),
-                   String(s.nameZh || '').trim(),
-                   String(s.title || '').trim().toLowerCase()];
-      var key = null;
-      for (var ni = 0; ni < names.length; ni++) {
-        if (!names[ni]) continue;
-        key = names[ni];
-        break;
-      }
-      if (!key) return;                       /* blanks are handled below */
-      if (!byNameKey[key]) byNameKey[key] = [];
-      byNameKey[key].push(s);
-      /* Also register the alias as a pointer to the same bucket, so a card
-         whose name is in English and another whose nameZh matches still land
-         in the same group. */
-      names.forEach(function (n) {
-        if (!n || n === key) return;
-        if (!byNameKey[n]) byNameKey[n] = [];
-        if (byNameKey[n].indexOf(s) < 0) byNameKey[n].push(s);
-      });
-    });
-    Object.keys(byNameKey).forEach(function (key) {
-      var group = byNameKey[key];
-      if (group.length < 2) return;
-      group.sort(function (a, b) { return Number(b._upd || b._rev || 0) - Number(a._upd || a._rev || 0); });
-      var keep = group[0];
-      group.slice(1).forEach(function (dup) {
-        if (!dup.id || dup.id === keep.id) return;
-        d.homework.forEach(function (h) { if (h && h.subjectId === dup.id) h.subjectId = keep.id; });
-        d.timetable.forEach(function (l) { if (l && l.subjectId === dup.id) l.subjectId = keep.id; });
-        if (Array.isArray(d.notes)) d.notes.forEach(function (n) { if (n && n.subjectId === dup.id) n.subjectId = keep.id; });
-        d.subjects = d.subjects.filter(function (x) { return x !== dup; });
-      });
-    });
+    return 0;
   }
 
   function normalize() {
@@ -428,7 +386,6 @@
       custom: lv && typeof lv === 'object' && !isNaN(Number(lv.custom)) ? Number(lv.custom) : null
     };
     COLLECTIONS.forEach(function (c) { if (!Array.isArray(d[c])) d[c] = []; });
-    dedupeSubjects(d);
     /* V8.1.21 — blank subjects minted by the old timetable-import bug (a
        whitespace-only scanned name became a nameless subject, one per row).
        Delete the ones nothing references; give a one-time name to any that
@@ -679,7 +636,8 @@
       if (raw) {
         loadState.status = 'rescued';
         loadState.bytes = raw.length;
-        try { localStorage.setItem(LS_RESCUE, raw); } catch (e) {
+        loadState.rescueRaw = raw;
+        try { localStorage.setItem(LS_RESCUE, raw); loadState.rescueRaw = null; } catch (e) {
           /* Never destroy snapshots to make room for another copy. A failed
              rescue write is preferable to deleting the remaining restore points. */
         }
@@ -751,14 +709,54 @@
     return data;
   }
 
-  function saveNow() {
+  /* Make room for the live dataset by dropping the oldest snapshots. The
+     newest snapshot and both safety slots always stay. Returns true when
+     something was removed. */
+  function trimSnapshotsOnce() {
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify(data));
-      persistMeta();
-    } catch (e) {
-      if (global.UI && global.UI.toast) {
-        global.UI.toast('Storage full — download a backup and remove old snapshots.', 'error');
+      var raw = localStorage.getItem(LS_SNAP);
+      var snaps = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(snaps) || snaps.length <= 1) return false;
+      snaps.pop();
+      localStorage.setItem(LS_SNAP, JSON.stringify(snaps));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  var lastFullToast = 0;
+  function saveNow() {
+    /* An unreadable main file is left exactly as found until its bytes are
+       safely copied to the rescue slot. Retry that copy on every save. */
+    if (loadState.rescueRaw) {
+      try { localStorage.setItem(LS_RESCUE, loadState.rescueRaw); loadState.rescueRaw = null; } catch (e) {}
+      if (loadState.rescueRaw) {
+        persistMeta();
+        storageFullToast();
+        return false;
       }
+    }
+    var json = JSON.stringify(data);
+    for (var attempt = 0; attempt < 16; attempt++) {
+      try {
+        localStorage.setItem(LS_KEY, json);
+        persistMeta();
+        return true;
+      } catch (e) {
+        /* Live edits matter more than the twelfth restore point. Never trim
+           while a rescue is pending: the snapshots are its recovery source. */
+        if (loadState.status === 'rescued' || !trimSnapshotsOnce()) break;
+      }
+    }
+    storageFullToast();
+    return false;
+  }
+
+  function storageFullToast() {
+    var now = Date.now();
+    if (now - lastFullToast < 30000) return;
+    lastFullToast = now;
+    if (global.UI && global.UI.toast) {
+      global.UI.toast('Storage full — download a backup and remove old snapshots.', 'error');
     }
   }
 
@@ -816,8 +814,113 @@
     };
   };
 
+  /* ------------------------------------------------------------------ */
+  /* Several tabs or windows on one device                               */
+  /* Each tab holds its own copy of the dataset and saves all of it, so a
+     stale tab used to overwrite edits and deletes made in another one. When
+     another tab writes the main key, merge its file with ours record by
+     record (higher revision wins, tombstones included), adopt the result and
+     re-render. Only when this tab still holds something newer is the merged
+     file written back, so two tabs settle after one exchange. */
+  function revOf(rec) { return rec && Number(rec._rev) || 0; }
+
+  /* Wipe, snapshot restore and Replace import swap the whole file. They stamp
+     `_replaced` so another tab adopts the new file as a whole instead of
+     merging its own old records back in (those have no tombstones). */
+  function markReplaced() {
+    if (data) data._replaced = Math.max(Date.now(), (Number(data._replaced) || 0) + 1);
+  }
+
+  /* Newer revision wins. Two tabs can stamp the same revision in the same
+     millisecond; then both pick the same copy (the larger JSON), so they
+     converge instead of each adopting the other's edit. */
+  function wins(a, b) {
+    var ra = revOf(a), rb = revOf(b);
+    if (ra !== rb) return ra > rb;
+    return JSON.stringify(a) > JSON.stringify(b);
+  }
+
+  function mergeOtherTab(raw) {
+    if (!data || !raw) return false;
+    var incoming = null;
+    try { incoming = JSON.parse(raw); } catch (e) { return false; }
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return false;
+
+    var theirGen = Number(incoming._replaced) || 0, ourGen = Number(data._replaced) || 0;
+    if (theirGen > ourGen) {
+      data = incoming;
+      normalize();
+      eachRecord(function (rec) { if (revOf(rec) > revCounter) revCounter = revOf(rec); });
+      emit({ type: 'remote', reason: 'other-tab' });
+      return true;
+    }
+    if (ourGen > theirGen) { scheduleSave(); return true; }
+
+    var tombs = Array.isArray(incoming._tombstones) ? incoming._tombstones : [];
+    var tombIndex = {};
+    tombs.forEach(function (t, i) { if (t && t.collection && t.id) tombIndex[t.collection + '\u0000' + t.id] = i; });
+    (Array.isArray(data._tombstones) ? data._tombstones : []).forEach(function (t) {
+      if (!t || !t.collection || !t.id) return;
+      var k = t.collection + '\u0000' + t.id;
+      if (tombIndex[k] === undefined) { tombIndex[k] = tombs.length; tombs.push(t); }
+      else if (revOf(t) > revOf(tombs[tombIndex[k]])) tombs[tombIndex[k]] = t;
+    });
+    incoming._tombstones = tombs;
+
+    COLLECTIONS.forEach(function (c) {
+      var arr = Array.isArray(incoming[c]) ? incoming[c] : [];
+      var byId = {};
+      arr.forEach(function (r, i) { if (r && r.id !== undefined) byId[r.id] = i; });
+      (Array.isArray(data[c]) ? data[c] : []).forEach(function (r) {
+        if (!r || r.id === undefined) return;
+        var i = byId[r.id];
+        if (i === undefined) { byId[r.id] = arr.length; arr.push(r); }
+        else if (wins(r, arr[i])) arr[i] = r;
+      });
+      /* A delete recorded in either tab removes every copy that is not newer. */
+      incoming[c] = arr.filter(function (r) {
+        var ti = r ? tombIndex[c + '\u0000' + r.id] : undefined;
+        return ti === undefined || revOf(tombs[ti]) < revOf(r);
+      });
+    });
+
+    if (data.settings && (!incoming.settings || wins(data.settings, incoming.settings))) {
+      incoming.settings = data.settings;
+    }
+
+    /* Write back only when this tab contributed something the other lacks. */
+    var localNewer = JSON.stringify(incoming) !== raw;
+    data = incoming;
+    normalize();
+    eachRecord(function (rec) { if (revOf(rec) > revCounter) revCounter = revOf(rec); });
+    tombs.forEach(function (t) { if (revOf(t) > revCounter) revCounter = revOf(t); });
+    if (localNewer) scheduleSave();
+    emit({ type: 'remote', reason: 'other-tab' });
+    return true;
+  }
+  Store._mergeOtherTab = mergeOtherTab;
+
+  var tabListener = false;
+  function listenToOtherTabs() {
+    if (tabListener || !global.addEventListener) return;
+    tabListener = true;
+    global.addEventListener('storage', function (e) {
+      if (!e) return;
+      if (e.key === LS_KEY && e.newValue) {
+        try { mergeOtherTab(e.newValue); } catch (err) { console.error(err); }
+      } else if (e.key === LS_META && e.newValue) {
+        /* Never hand out a revision another tab has already used. */
+        try {
+          var m = JSON.parse(e.newValue);
+          if (m && Number(m.rev) > revCounter) revCounter = Number(m.rev);
+        } catch (err) { /* ignore */ }
+      }
+    });
+  }
+
   Store.init = function () {
     load();
+    listenToOtherTabs();
     return Store;
   };
 
@@ -862,6 +965,7 @@
      once the user has a good backup on disk, the copy is dead weight. */
   Store.clearRescue = function () {
     try { localStorage.removeItem(LS_RESCUE); } catch (e) {}
+    loadState.rescueRaw = null;
     loadState.status = '';
     loadState.bytes = 0;
   };
@@ -1173,8 +1277,23 @@
       _dirty: true
     };
     data._tombstones.push(t);
-    if (data._tombstones.length > TOMBSTONE_LIMIT) data._tombstones = data._tombstones.slice(-TOMBSTONE_LIMIT);
+    if (data._tombstones.length > TOMBSTONE_LIMIT) pruneTombstones();
     return t;
+  }
+  /* Drop the oldest tombstones that have already reached the relay. One that
+     is still waiting to upload is the only record of that delete, so it is
+     kept past the limit. A device that never syncs keeps every tombstone
+     dirty, so a hard cap of twice the limit still bounds the list. */
+  function pruneTombstones() {
+    var list = data._tombstones;
+    var excess = list.length - TOMBSTONE_LIMIT;
+    if (excess <= 0) return;
+    list = list.filter(function (x) {
+      if (excess > 0 && !x._dirty) { excess--; return false; }
+      return true;
+    });
+    if (list.length > TOMBSTONE_LIMIT * 2) list = list.slice(-TOMBSTONE_LIMIT * 2);
+    data._tombstones = list;
   }
   Store.recordTombstone = recordTombstone;
 
@@ -1245,7 +1364,8 @@
     var rec = collection === 'settings' ? data.settings : Store.get(collection, id);
     if (!rec) rec = findTombstone(collection, id);
     if (!rec) return;
-    if (rev === undefined || rec._rev === rev) rec._dirty = false;
+    /* A row that never had a revision travels as rev 0. */
+    if (rev === undefined || (rec._rev || 0) === (rev || 0)) rec._dirty = false;
     scheduleSave();
   };
 
@@ -1263,8 +1383,37 @@
 
   Store.markDirtySettings = function () { return Store.markDirty('settings', 'global'); };
 
+  /* Fields that reach markup or CSS are checked where data enters the
+     device (sync pull and backup import), not only where they are shown. */
+  var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  function safeArtSrc(src) {
+    if (typeof src !== 'string' || !src) return true;
+    if (/["'\\\s()<>]/.test(src)) return false;
+    return /^data:image\//i.test(src) || /^blob:/i.test(src);
+  }
+  function sanitizeRecord(collection, rec) {
+    if (!rec || typeof rec !== 'object') return rec;
+    if (rec.dueDate !== undefined && rec.dueDate !== null && rec.dueDate !== '') {
+      var due = String(rec.dueDate);
+      if (!DATE_RE.test(due)) rec.dueDate = DATE_RE.test(due.slice(0, 10)) ? due.slice(0, 10) : '';
+    }
+    if (collection === 'settings' && rec.art && typeof rec.art === 'object') {
+      Object.keys(rec.art).forEach(function (slot) {
+        var v = rec.art[slot];
+        if (v && typeof v === 'object' && !safeArtSrc(v.src)) {
+          var copy = Object.assign({}, v);
+          delete copy.src;
+          rec.art[slot] = copy;
+        }
+      });
+    }
+    return rec;
+  }
+  Store.sanitizeRecord = sanitizeRecord;
+
   Store.applyRemote = function (collection, id, record) {
     if (!record) return false;
+    if (!record._del) sanitizeRecord(collection, record);
     if (record.subjectId) record.subjectId = normalizeSubjectReference(collection, record.subjectId);
     var existing = collection === 'settings' ? data.settings : Store.get(collection, id);
 
@@ -1345,6 +1494,9 @@
   Store.safetyBackups = readSafetyBackups;
   Store.checkpoint = writeSafetyCheckpoint;
   Store.snapshot = function (reason) {
+    /* While the unreadable file is being rescued, an empty snapshot must not
+       push a restore point that still holds the student's records out. */
+    if (loadState.status === 'rescued' && !dataHasUserRecords(data)) return null;
     try {
       var raw = localStorage.getItem(LS_SNAP);
       var snaps = raw ? JSON.parse(raw) : [];
@@ -1356,16 +1508,36 @@
       if ((reason || 'auto') === 'auto' && snaps.length && snaps[0].day === today) {
         return writeSafetyCheckpoint('auto', false);
       }
+      /* A second copy of exactly the same data adds no restore point; it only
+         pushes an older, different one out (each update takes two or three).
+         Upload flags are ignored for the comparison. */
+      if (snaps.length && snaps[0] && snaps[0].data && contentKey(snaps[0].data) === contentKey(data)) {
+        writeSafetyCheckpoint(reason || 'snapshot', true);
+        return snaps[0];
+      }
       var fresh = { day: today, at: new Date().toISOString(), reason: reason || 'auto', data: global.U.deepClone(data) };
       snaps.unshift(fresh);
       snaps = snaps.slice(0, 12);
-      localStorage.setItem(LS_SNAP, JSON.stringify(snaps));
+      /* When the origin is full, rotate out the oldest restore points rather
+         than failing to take the new one. */
+      for (;;) {
+        try { localStorage.setItem(LS_SNAP, JSON.stringify(snaps)); break; } catch (qe) {
+          if (snaps.length <= 1) throw qe;
+          snaps.pop();
+        }
+      }
       meta.lastBackup = fresh.at;
       persistMeta();
       writeSafetyCheckpoint(reason || 'snapshot', true);
       return fresh;
     } catch (e) { return null; }
   };
+
+  function contentKey(d) {
+    try {
+      return JSON.stringify(d, function (k, v) { return k === '_dirty' ? undefined : v; });
+    } catch (e) { return String(Math.random()); }
+  }
 
   Store.snapshots = function () {
     try {
@@ -1383,6 +1555,7 @@
            the other standalone slot before replacing it. */
         writeSafetyCheckpoint('pre-restore', true);
         data = global.U.deepClone(snaps[i].data);
+        markReplaced();
         normalize();
         // Everything from a restore must be re-uploaded.
         eachRecord(function (r) { r._dirty = true; r._rev = nextRev(); r._upd = new Date().toISOString(); r._dev = meta.deviceId; });
@@ -1439,6 +1612,11 @@
     mode = mode || 'replace';
     if (!Store.validate(env)) return { ok: false, error: 'invalid' };
     var incoming = env.data;
+    /* Collections the file actually carries. A backup made before a
+       collection existed says nothing about it, so Replace must not delete
+       that collection from the other devices. */
+    var inFile = {};
+    COLLECTIONS.forEach(function (c) { if (Array.isArray(incoming[c])) inFile[c] = true; });
     COLLECTIONS.forEach(function (c) { if (!Array.isArray(incoming[c])) incoming[c] = []; });
 
     if (mode === 'replace') {
@@ -1446,8 +1624,18 @@
       /* Replacing the whole file is the most destructive thing this app can
          do, so the outgoing file is snapshotted before it is dropped. */
       try { Store.snapshot('pre-import'); } catch (e) {}
+      /* Remember what this device held, so records missing from the file can
+         be deleted for real. Without a tombstone the next sync pull brings
+         every one of them straight back from the room. */
+      var outgoing = [];
+      COLLECTIONS.forEach(function (c) {
+        (Array.isArray(data[c]) ? data[c] : []).forEach(function (r) {
+          if (r && r.id !== undefined && r.id !== null && r.id !== '') outgoing.push({ c: c, id: r.id });
+        });
+      });
       data = incoming;
       normalize();
+      eachRecord(function (r, c) { sanitizeRecord(c, r); });
       eachRecord(function (r) {
         r._rev = nextRev();
         r._upd = new Date().toISOString();
@@ -1460,6 +1648,11 @@
         t._dev = keepDevice.deviceId;
         t._dirty = true;
       });
+      outgoing.forEach(function (o) {
+        if (!inFile[o.c] || Store.get(o.c, o.id)) return;
+        recordTombstone(o.c, o.id, nextRev());
+      });
+      markReplaced();
       saveNow();
       emit({ type: 'reload', reason: 'import' });
       return { ok: true, mode: mode, count: countRecords() };
@@ -1470,6 +1663,7 @@
     if (incoming.settings && (!data.settings._rev || (incoming.settings._rev || 0) > (data.settings._rev || 0))) {
       var srev = data.settings._rev;
       data.settings = incoming.settings;
+      sanitizeRecord('settings', data.settings);
       if (!data.settings._rev || data.settings._rev <= srev) data.settings._rev = nextRev();
       data.settings._dirty = true;
       data.settings._dev = meta.deviceId;
@@ -1479,8 +1673,14 @@
     COLLECTIONS.forEach(function (c) {
       incoming[c].forEach(function (rec) {
         if (!rec || !rec.id) return;
+        sanitizeRecord(c, rec);
         var cur = Store.get(c, rec.id);
         if (!cur) {
+          /* Same rule as a sync pull: a record this device deleted stays
+             deleted unless the file's copy is strictly newer than the delete. */
+          var gone = findTombstone(c, rec.id);
+          if (gone && (gone._rev || 0) >= (rec._rev || 0)) return;
+          if (gone) clearTombstone(c, rec.id);
           data[c].push(rec);
           rec._dirty = true;
           if (!rec._rev) rec._rev = nextRev();
@@ -1526,6 +1726,7 @@
 
   Store.wipe = function () {
     data = emptyData();
+    markReplaced();
     stamp(data.settings);
     saveNow();
     emit({ type: 'reload', reason: 'wipe' });
@@ -1569,7 +1770,12 @@
      per synced dataset. An every-week row may coexist with A/B rows: it is used
      only for the other week when just one alternating lesson is present. */
   Store.recoverRotationData = function () {
-    if (data.settings._rotationRecoveryV1) return { changed: false, restored: 0 };
+    /* The "already ran" mark is device-local (meta), not a synced setting.
+       Writing it into settings re-stamped the whole settings record on every
+       fresh install, so a newly paired device pushed factory settings over
+       every other device's language, weights and rotation anchor. The old
+       settings flag is still honoured so upgraded devices do not run twice. */
+    if (meta.rotationRecoveryV1 || data.settings._rotationRecoveryV1) return { changed: false, restored: 0 };
     var sources = [];
     try { sources = Store.snapshots().concat(Store.safetyBackups()); } catch (e) {}
     sources.sort(function (a, b) { return String(b.at || '').localeCompare(String(a.at || '')); });
@@ -1599,22 +1805,39 @@
         restored++;
       });
     }
-    var patch = { _rotationRecoveryV1: true };
-    if (Store.hasRotationWeeks()) patch.rotation = true;
+    var patch = {};
+    if (Store.hasRotationWeeks() && data.settings.rotation !== true) patch.rotation = true;
     if (candidate && candidate.data.settings && candidate.data.settings.rotationBase &&
-        (!data.settings.rotationBase || data.settings.rotationBase === '2026-08-31')) {
+        (!data.settings.rotationBase || data.settings.rotationBase === '2026-08-31') &&
+        candidate.data.settings.rotationBase !== data.settings.rotationBase) {
       patch.rotationBase = candidate.data.settings.rotationBase;
     }
-    Store.setSettings(patch);
-    return { changed: true, restored: restored };
+    /* Only a real settings change gets a new revision. */
+    if (Object.keys(patch).length) Store.setSettings(patch);
+    meta.rotationRecoveryV1 = true;
+    persistMeta();
+    return { changed: restored > 0 || Object.keys(patch).length > 0, restored: restored };
   };
 
   /* Only true duplicates are removed: identical day, period AND week. An
      every-week lesson and its A/B alternatives are different records and must
      all survive. */
   Store.repairTimetable = function () {
+    /* Newest first. `_upd`/`at` are ISO strings, so subtracting them gave NaN
+       and kept array order. `_rev` is the revision every device agrees on, and
+       the id breaks ties, so two devices repairing the same pair before they
+       sync keep the SAME row instead of deleting each other's. */
+    function when(r) {
+      var rev = Number(r && r._rev) || 0;
+      if (rev) return rev;
+      var t = Date.parse((r && (r._upd || r.at)) || '');
+      return isNaN(t) ? 0 : t * 1000;
+    }
     var rows = Store.all('timetable').slice().sort(function (a, b) {
-      return (b._upd || b.at || 0) - (a._upd || a.at || 0);
+      var d = when(b) - when(a);
+      if (d) return d;
+      var ia = String(a && a.id || ''), ib = String(b && b.id || '');
+      return ia < ib ? -1 : (ia > ib ? 1 : 0);
     });
     var seen = {}, removed = 0;
     rows.forEach(function (r) {
@@ -1770,13 +1993,9 @@
     return Store.syncLessonsWithSubject(subjectId, prev, next);
   };
 
-  /* V8.1.25 — the duplicate repair is not a boot-only ritual. Sync calls this
-     after every merge so a same-named card arriving from another device is
-     merged on the spot, not on the next cold start. */
   Store.dedupeSubjectsNow = function () {
-    dedupeSubjects(data);
-    scheduleSave();
-    emit({ type: 'change', collection: 'subjects' });
+    /* No automatic merge any more (see dedupeSubjects). Kept for callers. */
+    return dedupeSubjects(data);
   };
 
   Store.currentPeriod = function () {
@@ -1839,7 +2058,11 @@
   Store.setToolFlag = function (toolId, key, value) {
     var rec = Store.get('toolLayout', toolId);
     if (rec) Store.patch('toolLayout', toolId, (function () { var o = {}; o[key] = value; return o; })());
-    else Store.add('toolLayout', { id: toolId, order: 999, hidden: false, fav: false, [key]: value });
+    else {
+      var fresh = { id: toolId, order: 999, hidden: false, fav: false };
+      fresh[key] = value;
+      Store.add('toolLayout', fresh);
+    }
   };
 
   /** Merge the static tool registry with the stored layout. */
