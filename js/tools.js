@@ -530,7 +530,7 @@
         kv.appendChild(r);
       }
       row(T('focus_total'), U.fmtMinutes(total));
-      if (busiest && busiest.mins) row(T('grades_weakest'), U.formatDateLong(busiest.key, global.Store.settings().lang) + SEP(' · ') + U.fmtMinutes(busiest.mins));
+      if (busiest && busiest.mins) row(global.I18N.getLang() === 'zh' ? '最忙的一天' : 'Busiest day', U.formatDateLong(busiest.key, global.Store.settings().lang) + SEP(' · ') + U.fmtMinutes(busiest.mins));
       row(T('average'), U.fmtMinutes(total / 14) + ' / ' + T('day'));
       b.appendChild(kv);
 
@@ -814,7 +814,7 @@
       var kv = el('div', 'kv');
 
       for (var d = 0; d < dayCount; d++) {
-        var key = U.addDays(U.weekStartKey(U.today(), s.weekStartMonday), d);
+        var key = U.addDays(U.weekStartKey(U.today(), dayCount === 5 || s.weekStartMonday), d);
         var lessons = global.Store.lessonsFor(key).filter(function (l) { return l.subjectId; });
         var busy = {};
         lessons.forEach(function (l) { busy[l.period.id] = l; });
@@ -848,7 +848,8 @@
       banner.textContent = freeNow.length
         ? G(T('cal_free') + ' — ' + T('period') + ' ' + freeNow[0].index + ' (' + freeNow[0].start + '–' + freeNow[0].end + ')',
             T('cal_free') + ': ' + T('period') + ' ' + freeNow[0].index + ', ' + freeNow[0].start + '–' + freeNow[0].end)
-        : T('cal_lesson');
+        : (global.Store.lessonsFor(today).some(function (lesson) { return lesson.subjectId && lesson.start <= now && now < lesson.end; })
+          ? T('cal_lesson') : (global.I18N.getLang() === 'zh' ? '当前没有课程' : 'No lesson now'));
       b.appendChild(banner);
 
       c.appendChild(b);
@@ -1366,8 +1367,8 @@
         out.innerHTML = '';
         var cycle = 90, fall = 14;
         var label = el('div', 'section-title', global.I18N.getLang() === 'zh'
-          ? (mode === 'wake' ? '建议就寝时间' : '建议起床时间')
-          : (mode === 'wake' ? 'Best times to fall asleep' : 'Best times to wake up'));
+          ? (mode === 'wake' ? '预计就寝时间' : '预计起床时间')
+          : (mode === 'wake' ? 'Estimated bedtimes' : 'Estimated wake times'));
         out.appendChild(label);
         for (var n = 6; n >= 4; n--) {
           var total = n * cycle + fall;
@@ -1384,8 +1385,8 @@
           out.appendChild(r);
         }
         var note = el('p', '', global.I18N.getLang() === 'zh'
-          ? '按每周期 90 分钟、入睡约 14 分钟计算，在周期结束时醒来会更清醒。'
-          : 'Based on 90-minute cycles plus ~14 minutes to fall asleep — waking at a cycle end feels lighter.');
+          ? '按每个周期 90 分钟、入睡 14 分钟估算。实际周期因人而异。'
+          : 'These estimates assume 90 minutes per cycle and 14 minutes to fall asleep. Actual cycle length varies.');
         note.style.fontSize = '12.5px';
         note.style.color = 'var(--text-faint)';
         note.style.marginTop = '8px';

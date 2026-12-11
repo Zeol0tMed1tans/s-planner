@@ -14,7 +14,7 @@
    new icon. Activate deletes every cache whose name is not the current pair, so
    the bump is what forces a clean re-precache instead of relying on the
    network-first path to refresh each file one by one. */
-var VERSION = 'sp-v910-20261211127';
+var VERSION = 'sp-v910-20261211128';
 var SHELL_CACHE = VERSION + '-shell';
 var RUNTIME_CACHE = VERSION + '-runtime';
 var IN_FLIGHT = {};

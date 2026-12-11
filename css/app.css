@@ -1465,6 +1465,8 @@ select.input {
 .shsid-cell { min-width: 0; }
 .shsid-cell--course { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .shsid-course-name { font-size: 13px; font-weight: 660; }
+.gpa-credit-label { display: none; }
+.shsid-cell--num .input { width: 100%; padding-inline: 5px; }
 .shsid-cell--num { font-variant-numeric: tabular-nums; color: var(--text-dim); font-weight: 640; }
 .shsid-cell--points { display: flex; align-items: center; justify-content: flex-end; gap: 7px; font-variant-numeric: tabular-nums; }
 .shsid-row .input { min-height: 32px; }
@@ -1493,7 +1495,8 @@ select.input {
   .gpahero__main { align-items: start; flex-direction: column; gap: var(--s3); }
   .gpahero__meta { align-items: start; }
   .shsid-table { overflow-x: hidden; border: 0; background: transparent; display: flex; flex-direction: column; gap: var(--s3); }
-  .shsid-row--head { display: none; }
+  .shsid-row.shsid-row--head { display: none; }
+  .gpa-credit-label { display: block; font-size: 12px; }
   .shsid-row {
     min-width: 0;
     grid-template-columns: repeat(2, minmax(0, 1fr));

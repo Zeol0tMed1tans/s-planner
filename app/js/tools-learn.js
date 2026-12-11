@@ -645,7 +645,7 @@
       var c = card(T('report'), 'chart');
       var note = el('div', 'card__note');
       note.appendChild(global.UI.icon('warn', 15));
-      note.appendChild(el('span', '', T('fin_note_title')));
+      note.appendChild(el('span', '', global.Views.cutoffNote('title')));
       c.appendChild(note);
 
       var b = el('div', 'card__body');
@@ -1018,18 +1018,29 @@
           'th,td{border:1px solid #bbb;padding:7px 9px;font-size:12px;vertical-align:top}' +
           'th{background:#f1f4f9;text-align:left}.p{font-weight:700;white-space:nowrap}' +
           'small{color:#666;display:block;font-size:10px}</style></head><body>';
-        html += '<h1>' + esc(T('print_timetable')) + ' — ' + esc(U.formatDateLong(U.today(), s.lang)) + '</h1><table><tr><th></th>';
-        days.forEach(function (d) { html += '<th>' + esc(T('day_' + d)) + '</th>'; });
-        html += '</tr>';
-        periods.forEach(function (p) {
-          html += '<tr><td class="p">' + esc(T('period')) + ' ' + esc(p.index) + '<small>' + esc(p.start || '') + '–' + esc(p.end || '') + '</small></td>';
-          for (var d = 0; d < days.length; d++) {
-            var e = global.Store.all('timetable').filter(function (x) { return x.day === d && x.periodId === p.id; })[0];
-            html += '<td>' + (e && e.subjectId ? U.escapeHtml(global.Store.subjectName(e.subjectId)) + (e.room ? '<small>' + U.escapeHtml(e.room) + '</small>' : '') : '') + '</td>';
-          }
+        html += '<h1>' + esc(T('print_timetable')) + ' — ' + esc(U.formatDateLong(U.today(), s.lang)) + '</h1>';
+        var monday = U.weekStartKey(U.today(), true);
+        var weeks = s.rotation || global.Store.hasRotationWeeks() ? [monday, U.addDays(monday, 7)] : [monday];
+        weeks.forEach(function (start) {
+          if (weeks.length > 1) html += '<h2>' + esc(T('week')) + ' ' + esc(global.Store.weekFor(start)) + '</h2>';
+          html += '<table><tr><th></th>';
+          var byDay = days.map(function (day, index) {
+            html += '<th>' + esc(T('day_' + day)) + '</th>';
+            return global.Store.lessonsFor(U.addDays(start, index));
+          });
           html += '</tr>';
+          periods.forEach(function (p) {
+            html += '<tr><td class="p">' + esc(T('period')) + ' ' + esc(p.index) + '<small>' + esc(p.start || '') + '–' + esc(p.end || '') + '</small></td>';
+            byDay.forEach(function (lessons) {
+              var lesson = lessons.find(function (entry) { return entry.period.id === p.id; });
+              html += '<td>' + (lesson && lesson.subjectId ? esc(global.Store.subjectName(lesson.subjectId)) +
+                (lesson.room ? '<small>' + esc(lesson.room) + '</small>' : '') : '') + '</td>';
+            });
+            html += '</tr>';
+          });
+          html += '</table>';
         });
-        html += '</table></body></html>';
+        html += '</body></html>';
         openPrint(html);
       }
 
@@ -1583,7 +1594,7 @@
       ['AP nth term', 'a\u2099 = a + (n\u22121)d'],
       ['AP sum', 'S\u2099 = n/2 (2a + (n\u22121)d)'],
       ['GP nth term', 'a\u2099 = ar\u207F\u207B\u00B9'],
-      ['GP sum', 'S\u2099 = a(1\u2212r\u207F)/(1\u2212r)']
+      ['GP sum (r ≠ 1)', 'S\u2099 = a(1\u2212r\u207F)/(1\u2212r)']
     ] },
     { g: { en: 'Geometry', zh: '几何' }, items: [
       ['Circle area', '\u03C0r\u00B2'],
@@ -1619,7 +1630,7 @@
       ['Moles', 'n = m / M'],
       ['Concentration', 'c = n / V'],
       ['Ideal gas', 'pV = nRT'],
-      ['Gas at STP', '1 mol = 22.4 L'],
+      ['Ideal gas (0 °C, 1 atm)', '1 mol ≈ 22.4 L'],
       ['% yield', 'actual / theoretical \u00D7 100'],
       ['Avogadro', '6.022 \u00D7 10\u00B2\u00B3 mol\u207B\u00B9']
     ] },
@@ -1628,7 +1639,7 @@
       ['Variance', '\u03A3(x\u2212x\u0304)\u00B2 / n'],
       ['Standard deviation', '\u221A variance'],
       ['z-score', '(x \u2212 \u03BC) / \u03C3'],
-      ['Probability', 'favourable / total']
+      ['Equally likely outcomes', 'P = favourable / total']
     ] }
   ];
 
@@ -1847,13 +1858,17 @@
         form.appendChild(global.UI.row([f(ZH() ? '出版社' : 'Publisher', 'publisher'), f(ZH() ? '年份' : 'Year', 'year')]));
       } else if (st.type === 'journal') {
         form.appendChild(global.UI.row([f(ZH() ? '期刊名' : 'Journal', 'container'), f(ZH() ? '页码' : 'Pages', 'pages')]));
-        form.appendChild(f(ZH() ? '年份' : 'Year', 'year'));
+        form.appendChild(global.UI.row([f(ZH() ? '卷' : 'Volume', 'volume'), f(ZH() ? '期' : 'Issue', 'issue')]));
+        form.appendChild(global.UI.row([f(ZH() ? '年份' : 'Year', 'year'), f('DOI / URL', 'journalUrl')]));
       } else {
         form.appendChild(global.UI.row([f(ZH() ? '网站' : 'Website', 'container'), f(ZH() ? '年份' : 'Year', 'year')]));
         form.appendChild(f('URL', 'url'));
         form.appendChild(f(ZH() ? '访问日期' : 'Accessed', 'accessed', 'YYYY-MM-DD'));
       }
       b.appendChild(form);
+
+      b.appendChild(el('p', 'note', ZH() ? '生成纯文本初稿。请按指定格式核对作者写法、大小写和斜体。'
+        : 'Plain-text draft. Check author names, capitalization and italics against the required style.'));
 
       var out = el('div', 'banner');
       out.style.display = 'block';
@@ -1873,23 +1888,38 @@
       b.appendChild(copyBtn);
 
       function render() {
-        var a = st.author || '';
-        var t = st.title || '';
-        var s = '';
-        if (st.style === 'mla') {
-          if (st.type === 'book') s = a + '. ' + t + '. ' + (st.publisher || '') + ', ' + (st.year || '') + '.';
-          else if (st.type === 'journal') s = a + '. "' + t + '." ' + (st.container || '') + ', ' + (st.year || '') + ', pp. ' + (st.pages || '') + '.';
-          else s = a + '. "' + t + '." ' + (st.container || '') + ', ' + (st.year || '') + ', ' + (st.url || '') + '. Accessed ' + (st.accessed || '') + '.';
-        } else if (st.style === 'apa') {
-          if (st.type === 'book') s = a + ' (' + (st.year || 'n.d.') + '). ' + t + '. ' + (st.publisher || '') + '.';
-          else if (st.type === 'journal') s = a + ' (' + (st.year || 'n.d.') + '). ' + t + '. ' + (st.container || '') + ', ' + (st.pages || '') + '.';
-          else s = a + ' (' + (st.year || 'n.d.') + '). ' + t + '. ' + (st.container || '') + '. Retrieved from ' + (st.url || '');
-        } else {
-          if (st.type === 'book') s = a + ' (' + (st.year || 'n.d.') + ') ' + t + '. ' + (st.publisher || '') + '.';
-          else if (st.type === 'journal') s = a + ' (' + (st.year || 'n.d.') + ') \u2018' + t + '\u2019, ' + (st.container || '') + ', ' + (st.pages || '') + '.';
-          else s = a + ' (' + (st.year || 'n.d.') + ') ' + t + '. Available at: ' + (st.url || '') + ' (Accessed: ' + (st.accessed || '') + ').';
+        var author = st.author.trim(), title = st.title.trim();
+        copyBtn.disabled = !title;
+        if (!title) {
+          out.textContent = ZH() ? '请输入标题以预览引用。' : 'Enter a title to preview the reference.';
+          return;
         }
-        out.textContent = s.replace(/\s+/g, ' ').trim();
+        function sentence(value) {
+          return value && (/[.!?]$/.test(value) ? value : value + '.');
+        }
+        var book = st.type === 'book', web = st.type === 'web';
+        var year = st.year.trim(), venue = book ? st.publisher : st.container;
+        var volume = st.volume || '', issue = st.issue || '', pages = st.pages || '';
+        var url = web ? st.url : (!book ? st.journalUrl : '');
+        if (url && /^10\.\d{4,9}\//.test(url)) url = 'https://doi.org/' + url;
+        var parts;
+        if (st.style === 'mla') {
+          var details = [venue, !book && !web && volume && 'vol. ' + volume,
+            !book && !web && issue && 'no. ' + issue, year, !book && !web && pages && 'pp. ' + pages, url];
+          parts = [sentence(author), book ? sentence(title) : '“' + sentence(title) + '”',
+            sentence(details.filter(Boolean).join(', ')), web && st.accessed && sentence('Accessed ' + st.accessed)];
+        } else {
+          var date = '(' + (year || 'n.d.') + ')';
+          var journal = [venue, volume + (issue ? '(' + issue + ')' : ''), pages].filter(Boolean).join(', ');
+          if (st.style === 'apa') {
+            parts = [author || sentence(title), sentence(date), author && sentence(title), sentence(book || web ? venue : journal), url];
+          } else {
+            parts = [author || title, date, author && sentence(book || web ? title : '‘' + title + '’'),
+              sentence(book || web ? venue : journal), url && (web ? 'Available at: ' : '') + url,
+              web && st.accessed && '(Accessed: ' + st.accessed + ').'];
+          }
+        }
+        out.textContent = parts.filter(Boolean).join(' ');
       }
       render();
 
@@ -1925,14 +1955,15 @@
       function run() {
         st.text = ta.value;
         var text = st.text;
-        var words = text.trim() ? text.trim().split(/\s+/).length : 0;
-        var cjk = (text.match(/[\u4e00-\u9fff]/g) || []).length;
-        var chars = text.length;
-        var charsNoSpace = text.replace(/\s/g, '').length;
+        var words = typeof Intl.Segmenter === 'function'
+          ? Array.from(new Intl.Segmenter(global.I18N.getLang(), { granularity: 'word' }).segment(text)).filter(function (item) { return item.isWordLike; }).length
+          : (text.match(/[\u4e00-\u9fff]|[^\s\u4e00-\u9fff.,!?。！？]+/g) || []).length;
+        var chars = Array.from(text).length;
+        var charsNoSpace = Array.from(text.replace(/\s/g, '')).length;
         var sentences = (text.match(/[.!?。！？]+/g) || []).length || (words ? 1 : 0);
         var paragraphs = text.split(/\n\s*\n/).filter(function (s) { return s.trim(); }).length;
-        var readMin = (words + cjk / 2) / 200;
-        var speakMin = (words + cjk / 2) / 130;
+        var readMin = words / 200;
+        var speakMin = words / 130;
 
         out.innerHTML = '';
         function tile(l, v, m) {
@@ -1962,7 +1993,7 @@
           if (box) { box.value = (ZH() ? '检查这段英文的语法：\n\n' : 'Check the grammar in this piece of writing:\n\n') + st.text.slice(0, 3000); box.focus(); }
         }, 260);
       });
-      actions.appendChild(aiBtn);
+      if (Tools.RETIRED.indexOf('ai') < 0 && global.AI && global.AI.available()) actions.appendChild(aiBtn);
       var cp = el('button', 'btn btn--sm');
       cp.type = 'button';
       cp.textContent = T('copy');
@@ -1981,7 +2012,7 @@
   Tools.register({
     id: 'quizgen', group: 'learn', icon: 'sparkle', accent: '#8b5cf6',
     title: { en: 'Practice question maker', zh: '练习题生成' },
-    desc: { en: 'AI-written questions with answers', zh: 'AI 出题并附答案' },
+    desc: { en: 'Generate practice questions with an answer key', zh: '生成练习题并查看答案' },
     render: function () {
       var frag = document.createDocumentFragment();
       var c = card(T('quizgen'), 'sparkle');
@@ -1990,13 +2021,17 @@
       b.style.flexDirection = 'column';
       b.style.gap = '13px';
 
-      if (!(global.AI && global.AI.available())) {
-        b.appendChild(aiUnavailable());
-      }
-
+      var useAI = global.AI && global.AI.available();
       var form = el('div', 'formgrid');
-      var fTopic = global.UI.field({ label: ZH() ? '主题' : 'Topic', value: '', placeholder: ZH() ? '例如：一元二次方程' : 'e.g. quadratic equations', wide: true });
+      var fTopic = useAI ? global.UI.field({ label: ZH() ? '主题' : 'Topic', value: '', placeholder: ZH() ? '例如：一元二次方程' : 'e.g. quadratic equations', wide: true }) : global.UI.field({
+        label: ZH() ? '主题' : 'Topic', type: 'select', options: [
+          { value: 'arithmetic', label: ZH() ? '四则运算' : 'Arithmetic' },
+          { value: 'linear', label: ZH() ? '一元一次方程' : 'Linear equations' },
+          { value: 'quadratic', label: ZH() ? '一元二次方程' : 'Quadratic equations' }
+        ]
+      });
       var fCount = global.UI.field({ label: ZH() ? '题数' : 'Questions', type: 'number', value: 5, min: 1, max: 20 });
+      fCount._input.required = true;
       var fLevel = global.UI.field({
         label: ZH() ? '难度' : 'Level', type: 'select',
         options: [
@@ -2018,18 +2053,47 @@
 
       var go = el('button', 'btn btn--primary');
       go.type = 'button';
-      go.textContent = T('calc_generate');
-      go.disabled = !(global.AI && global.AI.available());
+      var generateLabel = ZH() ? '生成练习题' : 'Generate questions';
+      go.textContent = generateLabel;
       go.addEventListener('click', function () {
         var topic = fTopic._input.value.trim();
+        var count = Number(fCount._input.value);
         if (!topic) { global.UI.toast(ZH() ? '请输入主题' : 'Enter a topic', 'error'); return; }
+        if (!Number.isInteger(count) || count < 1 || count > 20) { fCount._input.reportValidity(); return; }
+        var level = fLevel._input.value;
         out.textContent = '';
+        if (!useAI) {
+          var questions = el('ol'), answers = el('ol');
+          var bound = level === 'exam' ? 30 : (level === 'intermediate' ? 15 : 7);
+          for (var i = 0; i < count; i++) {
+            var a = 1 + Math.floor(Math.random() * bound), b = 1 + Math.floor(Math.random() * bound);
+            var q, answer;
+            if (topic === 'quadratic') {
+              q = 'x² − ' + (a + b) + 'x + ' + (a * b) + ' = 0';
+              answer = a === b ? 'x = ' + a : 'x ∈ {' + Math.min(a, b) + ', ' + Math.max(a, b) + '}';
+            } else if (topic === 'linear') {
+              q = a + 'x + ' + b + ' = ' + (a * b + b);
+              answer = 'x = ' + b;
+            } else {
+              q = a + ' × ' + b + ' = ?';
+              answer = String(a * b);
+            }
+            questions.appendChild(el('li', '', q));
+            answers.appendChild(el('li', '', answer));
+          }
+          out.appendChild(questions);
+          var key = el('details');
+          key.appendChild(el('summary', '', ZH() ? '参考答案' : 'Answer key'));
+          key.appendChild(answers);
+          out.appendChild(key);
+          return;
+        }
         go.disabled = true;
         go.textContent = T('ai_thinking');
-        global.AI.quiz(topic, Number(fCount._input.value) || 5, fLevel._input.value)
+        global.AI.quiz(topic, count, level)
           .then(function (text) { out.textContent = text; })
           .catch(function (e) { out.textContent = (e && e.message) || 'Error'; })
-          .then(function () { go.disabled = false; go.textContent = T('calc_generate'); });
+          .then(function () { go.disabled = false; go.textContent = generateLabel; });
       });
       b.appendChild(go);
 

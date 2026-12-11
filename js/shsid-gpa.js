@@ -1,8 +1,8 @@
 /* S-Planner — SHSID GPA estimate and interface.
  *
  * Course availability is checked against local reference catalogs and public
- * SHSID department pages where possible. Numeric bands, credits and offsets
- * remain community reference rules, not an official transcript formula.
+ * SHSID department pages where possible. The 2026–27 high school profile supplies letter bands. Credits and point
+ * conversions follow a community planning model. SHSID reports no high school transcript GPA.
  * Results may be inaccurate and must be verified with SHSID records.
  */
 (function (global) {
@@ -39,13 +39,15 @@
 
   var PERCENT_BANDS = [
     { id: 'f', min: 0, max: 59.999999, badge: 'F', letter: 'F', base: 0.0, unweighted: 0 },
-    { id: 'c', min: 60, max: 67.999999, badge: 'C', letter: 'C/C-', base: 2.6, unweighted: 2 },
-    { id: 'cplus', min: 68, max: 72.999999, badge: 'C+', letter: 'C+', base: 3.0, unweighted: 2 },
-    { id: 'bminus', min: 73, max: 77.999999, badge: 'B-', letter: 'B-', base: 3.3, unweighted: 3 },
+    { id: 'cminus', min: 60, max: 62.999999, badge: 'C-', letter: 'C-', base: 2.6, unweighted: 1.7 },
+    { id: 'c', min: 63, max: 67.999999, badge: 'C', letter: 'C', base: 2.6, unweighted: 2 },
+    { id: 'cplus', min: 68, max: 72.999999, badge: 'C+', letter: 'C+', base: 3.0, unweighted: 2.4 },
+    { id: 'bminus', min: 73, max: 77.999999, badge: 'B-', letter: 'B-', base: 3.3, unweighted: 2.7 },
     { id: 'b', min: 78, max: 82.999999, badge: 'B', letter: 'B', base: 3.6, unweighted: 3 },
-    { id: 'bplus', min: 83, max: 87.999999, badge: 'B+', letter: 'B+', base: 3.9, unweighted: 3 },
-    { id: 'aminus', min: 88, max: 92.999999, badge: 'A-', letter: 'A-', base: 4.2, unweighted: 4 },
-    { id: 'a', min: 93, max: 100.000001, badge: 'A+', letter: 'A/A+', base: 4.5, unweighted: 4 }
+    { id: 'bplus', min: 83, max: 87.999999, badge: 'B+', letter: 'B+', base: 3.9, unweighted: 3.4 },
+    { id: 'aminus', min: 88, max: 92.999999, badge: 'A-', letter: 'A-', base: 4.2, unweighted: 3.7 },
+    { id: 'a', min: 93, max: 95.999999, badge: 'A', letter: 'A', base: 4.5, unweighted: 4 },
+    { id: 'aplus', min: 96, max: 100, badge: 'A+', letter: 'A+', base: 4.5, unweighted: 4 }
   ];
 
   var IB_BANDS = {
@@ -53,13 +55,13 @@
     2: { badge: 'F', letter: 'F', base: 0.0, unweighted: 0 },
     3: { badge: 'F', letter: 'F', base: 0.0, unweighted: 0 },
     4: { badge: 'C', letter: 'C/C-', base: 2.6, unweighted: 2 },
-    5: { badge: 'B-', letter: 'B-', base: 3.3, unweighted: 3 },
-    6: { badge: 'B+', letter: 'B+', base: 3.9, unweighted: 3 },
+    5: { badge: 'B-', letter: 'B-', base: 3.3, unweighted: 2.7 },
+    6: { badge: 'B+', letter: 'B+', base: 3.9, unweighted: 3.4 },
     7: { badge: 'A+', letter: 'A/A+', base: 4.5, unweighted: 4 }
   };
 
   var IB_OTHER_BANDS = {
-    F: { badge: 'F', letter: 'F', base: 0.0, unweighted: 0, matrix: 0 },
+    E: { badge: 'E', letter: 'E', base: 0.0, unweighted: 0, matrix: 0 },
     D: { badge: 'D', letter: 'D', base: 0.0, unweighted: 1, matrix: 1 },
     C: { badge: 'C', letter: 'C', base: 2.5, unweighted: 2, matrix: 2 },
     B: { badge: 'B', letter: 'B', base: 4.0, unweighted: 3, matrix: 3 },
@@ -93,7 +95,7 @@
       case 'math9':
         return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2), lev('H+', credit, -0.1)];
       case 'math10':
-        return [lev('S', credit, -0.5), lev('H', credit, -0.2)]
+        return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2)]
           .concat(opts.ap ? [lev('AP', opts.apCredit || credit, 0)] : []);
       case 'chem9':
         return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2)];
@@ -114,7 +116,7 @@
       case 'moduleScience':
         return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2), lev('AL', credit, 0), lev('AP', credit, 0)];
       case 'moduleHumanities':
-        return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2), lev('AP', credit, 0)];
+        return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2), lev('AL', credit, 0), lev('AP', credit, 0)];
       case 'moduleCombined':
         return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2),
           lev('AL', opts.alCredit || credit, 0), lev('AP', opts.apCredit || credit, 0)];
@@ -123,6 +125,8 @@
       case 'moduleM4':
         return [lev('S', credit, -0.5), lev('S+', credit, -0.35), lev('H', credit, -0.2),
           lev('AL', opts.alCredit || credit, 0), lev('AP', opts.apCredit || credit, 0)];
+      case 'standard':
+        return [lev('S', credit, -0.5)];
       case 'ib':
         return [lev('IB', credit, 0)];
       case 'ibOther':
@@ -208,13 +212,13 @@
       id: 'g9-school', grade: 9, track: 'school',
       label: loc('Grade 9 · School', '9 年级 · 校内课程'),
       slots: [
-        slot('eng', loc('English', '英语'), 6.5, 'percent', null, 'english'),
+        slot('eng', loc('English', '英语'), 6, 'percent', null, 'english'),
         slot('math', loc('Geometry', '几何'), 6, 'percent', null, 'math9'),
         slot('hist', loc('History', '历史'), 4, 'percent', null, 'schoolHPlus'),
-        slot('chem', loc('Chemistry', '化学'), 3, 'percent', null, 'chem9'),
+        slot('chem', loc('Chemistry', '化学'), 4, 'percent', null, 'chem9'),
         slot('chi', loc('Chinese', '中文'), 3, 'percent', null, 'chineseHigh'),
-        slot('elec', loc('Elective', '选修'), 3, 'percent', G9_ELECTIVES, 'schoolNoPlus'),
-        slot('phy', loc('Physics', '物理'), 3, 'percent', null, 'phys9')
+        slot('elec', loc('Elective', '选修'), 4, 'percent', G9_ELECTIVES, 'schoolNoPlus'),
+        slot('phy', loc('Physics', '物理'), 4, 'percent', null, 'phys9')
       ]
     });
 
@@ -224,7 +228,7 @@
       slots: [
         slot('eng', loc('English', '英语'), 6, 'percent', null, 'english', { ap: true }),
         slot('chi', loc('Chinese', '中文'), 3, 'percent', null, 'chineseHigh', { ap: true }),
-        slot('math', loc('Pre-Calculus', '微积分预备'), 5.5, 'percent', null, 'math10', { ap: true }),
+        slot('math', loc('Pre-Calculus', '微积分预备'), 6, 'percent', null, 'math10', { ap: true }),
         slot('hist', loc('History', '历史'), 4, 'percent', null, 'schoolAP', { ap: true, apCredit: 5 }),
         slot('sci1', loc('Science 1', '科学 1'), 4, 'percent', G10_SCIENCES, 'schoolNoPlus'),
         slot('sci2', loc('Science 2', '科学 2'), 4, 'percent', G10_SCIENCES, 'schoolNoPlus'),
@@ -233,28 +237,60 @@
     });
 
     function apSlots(twoScience, combined, splitElectives, grade) {
+      var senior = grade === 12;
+      var sciences = senior ? SCIENCE_CHOICES.concat([loc('Environmental Science', '环境科学')]) : SCIENCE_CHOICES;
+      var humanityAdditions = [
+        loc('A-Level Advanced Math', 'A-Level 高等数学'), loc('A-Level Economics', 'A-Level 经济'),
+        loc('History', '历史'), loc('Geography', '地理'), loc('Music', '音乐'), loc('Visual Arts', '视觉艺术'),
+        loc('Business Management', '商业管理'), loc('Social Foundations 25', '社会基础 25'), loc('Philosophy 23', '哲学 23')
+      ];
+      var electives1Added = [loc('World Language', '世界语言'), loc('Law Foundations 21', '法律基础 21')];
+      var electives2Added = [loc('High School Art', '高中艺术')];
+      var humanityCredits = {
+        'A-Level Advanced Math': 4.5, 'A-Level Economics': 4.5, Economics: 4.5, History: 4.5, Psychology: 4.5
+      };
+      Object.assign(humanityCredits, senior
+        ? { 'Business Management': 4.5, 'Social Foundations 25': 3, 'Philosophy 23': 3 }
+        : { Geography: 4.5, 'Computer Science': 4.5, Music: 4.5, 'Visual Arts': 4.5 });
+      var elective1Credits = senior
+        ? { 'Creative Writing': 3, 'Law Foundations 21': 3, 'Environmental Engineering': 3, 'World Language': 3 }
+        : { 'Computer Skills': 3, 'Business Management': 3, 'World Language': 3 };
+      var elective2Credits = senior ? { 'High School Art': 3 } : { 'Environmental Science': 6 };
+
+      // Saved selections are numeric indices. Keep earlier lists in their original
+      // order and expose a retired option only when opening an existing selection.
+      function catalog(choices, credits) {
+        return choices.map(function (choice) {
+          return Object.assign({}, choice, { credit: credits[choice.en], legacy: !credits[choice.en] });
+        });
+      }
+      var humanities = catalog(HUMANITY_CHOICES.concat(humanityAdditions), humanityCredits);
+      var elective1 = catalog(M4_CHOICES.concat(electives1Added), elective1Credits);
+      var elective2 = catalog(M5_CHOICES.concat(electives2Added), elective2Credits);
+      var combinedChoices = catalog(M45_CHOICES.concat(electives1Added, electives2Added),
+        Object.assign({}, elective1Credits, elective2Credits));
       var math = slot('math', loc('Mathematics', '数学'), 6, 'percent', null, 'mathAdvanced');
       var eng = slot('eng', loc('English', '英语'), 6, 'percent', null, 'english', { ap: true });
       var chi = slot('chi', loc('Chinese', '中文'), 3, 'percent', null, 'chineseHigh', { ap: true });
-      var hum = slot('hum', loc('Humanities module', '人文模块'), 4.5, 'percent', HUMANITY_CHOICES, 'moduleHumanities');
+      var hum = slot('hum', loc('Humanities module', '人文模块'), 4.5, 'percent', humanities, 'moduleHumanities');
       if (twoScience) {
         return [math, eng,
-          slot('sci1', loc('Science module 1', '科学模块 1'), 6, 'percent', SCIENCE_CHOICES, 'moduleScience'),
-          slot('sci2', loc('Science module 2', '科学模块 2'), 6, 'percent', SCIENCE_CHOICES, 'moduleScience'),
+          slot('sci1', loc('Science module 1', '科学模块 1'), 6, 'percent', sciences, 'moduleScience'),
+          slot('sci2', loc('Science module 2', '科学模块 2'), 6, 'percent', sciences, 'moduleScience'),
           hum, chi];
       }
       if (combined) {
         return [math, eng,
-          slot('sci', loc('Science module', '科学模块'), 6, 'percent', SCIENCE_CHOICES, 'moduleScience'),
+          slot('sci', loc('Science module', '科学模块'), 6, 'percent', sciences, 'moduleScience'),
           hum,
-          slot('m34', loc('Elective module', '选修模块'), 3, 'percent', M45_CHOICES, 'moduleCombined', { alCredit: 6, apCredit: 4.5 }),
+          slot('m34', loc('Elective module', '选修模块'), 3, 'percent', combinedChoices, 'moduleCombined'),
           chi];
       }
       return [math, eng,
-        slot('sci', loc('Science module', '科学模块'), 6, 'percent', SCIENCE_CHOICES, 'moduleScience'),
+        slot('sci', loc('Science module', '科学模块'), 6, 'percent', sciences, 'moduleScience'),
         hum,
-        slot('m3', loc('Elective module 1', '选修模块 1'), 3, 'percent', M4_CHOICES, 'moduleM3', null, { kind: 'max', id: 'm34' }),
-        slot('m4', loc('Elective module 2', '选修模块 2'), 3, 'percent', M5_CHOICES, 'moduleM4', { alCredit: 6, apCredit: 4.5 }, { kind: 'max', id: 'm34' }),
+        slot('m3', loc('Elective module 1', '选修模块 1'), 3, 'percent', elective1, 'moduleM3', null, { kind: 'max', id: 'm34' }),
+        slot('m4', loc('Elective module 2', '选修模块 2'), senior ? 3 : 6, 'percent', elective2, 'moduleM4', null, { kind: 'max', id: 'm34' }),
         chi];
     }
 
@@ -310,6 +346,16 @@
       slots: ibSlots(true)
     });
 
+    list.forEach(function (schedule) {
+      schedule.slots.forEach(function (course) {
+        course.levels.forEach(function (level) {
+          if (level.id === 'H+' && course.id !== 'eng' && schedule.grade <= 9) level.legacy = true;
+          if (level.id === 'AP' && course.id === 'chi' && schedule.grade >= 11) level.legacy = true;
+        });
+        if (schedule.grade === 10 && course.id === 'hist') course.levels.splice(1, 0, lev('S+', 4, -0.35));
+      });
+      schedule.slots.push(slot('art', loc('Art (if separately graded)', '美术（单独评分时填写）'), 1, 'percent', null, 'standard'));
+    });
     return list;
   }
 
@@ -335,13 +381,12 @@
     if (typeof value === 'string') {
       value = value.trim();
       if (!value) return null;
-    }
-    /* A letter grade typed straight into a percent slot ("A-", "b+") maps to
-       the band that letter's midpoint falls into — same stand-in the rest of
-       the planner uses. */
-    if (global.CALC && global.CALC.isLetter && global.CALC.isLetter(String(value).trim())) {
-      var mid = global.CALC.MID[String(value).trim()];
-      if (mid !== undefined) return percentScore(String(mid));
+      var letter = value.toUpperCase();
+      for (var j = 0; j < PERCENT_BANDS.length; j++) {
+        if (PERCENT_BANDS[j].letter === letter) return PERCENT_BANDS[j];
+      }
+      // Older planner records may use D for the former 60–67 band.
+      if (letter === 'D') return percentScore(64);
     }
     var n = Number(value);
     if (isNaN(n) || n < 0 || n > 100) return null;
@@ -363,7 +408,7 @@
     }
     if (slotDef.kind === 'ibOther') {
       var key = String(value).trim().toUpperCase();
-      return IB_OTHER_BANDS[key] || null;
+      return IB_OTHER_BANDS[key === 'F' ? 'E' : key] || null;
     }
     return percentScore(value);
   }
@@ -374,19 +419,27 @@
     return 100;
   }
 
+  function presetCredit(slotDef, input) {
+    var choice = slotDef.choices && slotDef.choices[input.course];
+    return (choice && choice.credit) || levelOf(slotDef, input.level).credit;
+  }
+
   function validInput(slotDef, raw) {
     raw = raw && typeof raw === 'object' ? raw : {};
     var input = { course: -1, level: slotDef.levels[0].id, score: '' };
     if (slotDef.choices) {
       var c = Number(raw.course);
-      input.course = (!isNaN(c) && c >= 0 && c < slotDef.choices.length) ? c : -1;
+      input.course = (Number.isInteger(c) && raw.course != null && raw.course !== '' && c >= 0 && c < slotDef.choices.length) ? c : -1;
     }
     var found = false;
     for (var i = 0; i < slotDef.levels.length; i++) {
       if (slotDef.levels[i].id === raw.level) { input.level = raw.level; found = true; break; }
     }
     if (!found) input.level = slotDef.levels[0].id;
+    var credit = Number(raw.credit);
+    if (Number.isFinite(credit) && credit > 0 && !(slotDef.group && slotDef.group.kind === 'matrix')) input.credit = credit;
     if (raw.score !== undefined && raw.score !== null) input.score = String(raw.score);
+    if (slotDef.kind === 'ibOther' && input.score.toUpperCase() === 'F') input.score = 'E';
     if (scoreInfo(slotDef, input.score) === null) input.score = '';
     return input;
   }
@@ -428,14 +481,16 @@
     input = input || { level: slotDef.levels[0].id, score: '' };
     var level = levelOf(slotDef, input.level);
     var score = scoreInfo(slotDef, input.score);
-    if (slotDef.choices && Number(input.course) < 0) {
-      return { slot: slotDef, input: input, level: level, score: null, selected: false, value: null, credit: level.credit || slotDef.credit, weightedValue: 0, unweighted: null };
+    var custom = Number(input.credit);
+    var sharedCredit = slotDef.group && slotDef.group.kind === 'matrix';
+    var credit = !sharedCredit && Number.isFinite(custom) && custom > 0 ? custom : presetCredit(slotDef, input);
+    if (slotDef.choices && !slotDef.choices[input.course]) {
+      return { slot: slotDef, input: input, level: level, score: null, selected: false, value: null, credit: credit, weightedValue: 0, unweighted: null };
     }
     if (!score) {
-      return { slot: slotDef, input: input, level: level, score: null, selected: false, value: null, credit: level.credit || slotDef.credit, weightedValue: 0, unweighted: null };
+      return { slot: slotDef, input: input, level: level, score: null, selected: false, value: null, credit: credit, weightedValue: 0, unweighted: null };
     }
     var value = Math.max(0, score.base + (level.offset || 0));
-    var credit = level.credit || slotDef.credit;
     return {
       slot: slotDef,
       input: input,
@@ -491,9 +546,10 @@
         first.matrixValue = value; second.matrixValue = value;
         first.value = value; second.value = value;
         first.weightedValue = value * first.credit;
-        second.weightedValue = value * second.credit;
+        second.weightedValue = 0; // The pair earns one shared credit allocation.
+        second.matrixPartner = true;
       } else {
-        pair.forEach(function (r) { if (r.selected) r.matrixValue = r.value; });
+        pair.forEach(function (r) { r.matrixPending = true; });
       }
       pair.forEach(function (r) { normal.push(r); });
     });
@@ -501,7 +557,7 @@
     var weightedPoints = 0, credits = 0, selectedCourses = 0;
     var unweightedPoints = 0, unweightedCount = 0, unweightedCreditPoints = 0, unweightedCredits = 0;
     normal.forEach(function (r) {
-      if (r.selected && !r.groupExcluded) {
+      if (r.selected && !r.groupExcluded && !r.matrixPartner && !r.matrixPending) {
         weightedPoints += r.weightedValue;
         credits += r.credit;
         selectedCourses++;
@@ -572,9 +628,13 @@
   function slotMaximum(slotDef) {
     var top = scoreInfo(slotDef, topScoreValue(slotDef));
     var best = { weightedValue: -Infinity, credit: slotDef.credit, value: 0 };
+    var choices = slotDef.choices ? slotDef.choices.filter(function (choice) { return !choice.legacy; }) : [null];
     slotDef.levels.forEach(function (level) {
+      if (level.legacy) return;
       var value = Math.max(0, top.base + (level.offset || 0));
-      var credit = level.credit || slotDef.credit;
+      var credit = Math.max.apply(null, choices.map(function (choice) {
+        return (choice && choice.credit) || level.credit;
+      }));
       var weightedValue = value * credit;
       if (weightedValue > best.weightedValue) best = { weightedValue: weightedValue, credit: credit, value: value };
     });
@@ -586,6 +646,7 @@
     var normalPoints = 0, normalCredits = 0;
     var maxGroups = {}, matrixSeen = {};
     schedule.slots.forEach(function (slotDef) {
+      if (slotDef.id === 'art') return;
       var one = slotMaximum(slotDef);
       if (slotDef.group && slotDef.group.kind === 'max') {
         var key = slotDef.group.id;
@@ -641,8 +702,8 @@
     var schedule = result.schedule;
 
     function save(nextState, refresh) {
-      state = sanitizeState(nextState);
-      global.Store.setSettings({ gpaModel: state });
+      state = nextState;
+      global.Store.setSettings({ gpaModel: sanitizeState(state) });
       if (refresh) global.App.refresh();
     }
 
@@ -653,6 +714,7 @@
     var gradeLabel = h.el('label', 'gpa-control');
     gradeLabel.appendChild(h.el('span', 'gpa-control__label', T('gpa_grade')));
     var gradeSel = document.createElement('select');
+    gradeSel.id = 'gpa-grade';
     gradeSel.className = 'input';
     GRADES.forEach(function (grade) {
       var o = new Option(T('gpa_grade_n').replace('{n}', grade), String(grade));
@@ -671,6 +733,7 @@
     var scheduleLabel = h.el('label', 'gpa-control gpa-control--wide');
     scheduleLabel.appendChild(h.el('span', 'gpa-control__label', T('gpa_schedule')));
     var scheduleSel = document.createElement('select');
+    scheduleSel.id = 'gpa-schedule';
     scheduleSel.className = 'input';
     schedulesForGrade(state.grade).forEach(function (s) {
       var o = new Option(text(s.label), s.id);
@@ -699,6 +762,7 @@
     var uwLabel = h.el('label', 'gpa-control');
     uwLabel.appendChild(h.el('span', 'gpa-control__label', T('gpa_unweighted_mode')));
     var uwSel = document.createElement('select');
+    uwSel.id = 'gpa-unweighted-mode';
     uwSel.className = 'input';
     [['simple', T('gpa_unweighted_simple')], ['credit', T('gpa_unweighted_credit')]].forEach(function (item) {
       var o = new Option(item[1], item[0]);
@@ -725,13 +789,12 @@
     heroMeta.appendChild(h.el('span', '', T('gpa_schedule_max').replace('{v}', result.maxGPA.gpa === null ? '—' : result.maxGPA.gpa.toFixed(3))));
     heroMain.appendChild(heroMeta);
     hero.appendChild(heroMain);
-    if (result.maxGPA.gpa !== null && result.weightedGPA !== null) {
-      var meter = h.el('div', 'gpa-meter');
-      var fill = h.el('span', '');
-      fill.style.width = Math.max(0, Math.min(100, (result.weightedGPA / result.maxGPA.gpa) * 100)) + '%';
-      meter.appendChild(fill);
-      hero.appendChild(meter);
-    }
+    var meter = h.el('div', 'gpa-meter');
+    var fill = h.el('span', '');
+    meter.hidden = result.weightedGPA === null;
+    fill.style.width = Math.max(0, Math.min(100, (result.weightedGPA / result.maxGPA.gpa) * 100)) + '%';
+    meter.appendChild(fill);
+    hero.appendChild(meter);
     b.appendChild(hero);
 
     var table = h.el('div', 'shsid-table');
@@ -747,6 +810,7 @@
 
     schedule.slots.forEach(function (slotDef) {
       var input = state.semesters[state.activeSemester][slotDef.id];
+      var fieldId = 'gpa-' + schedule.id + '-' + state.activeSemester + '-' + slotDef.id;
       var rowResult = rowsById[slotDef.id];
       var row = h.el('div', 'shsid-row');
       if (rowResult && rowResult.groupExcluded) row.classList.add('is-muted');
@@ -754,10 +818,12 @@
       var courseCell = h.el('div', 'shsid-cell shsid-cell--course');
       if (slotDef.choices) {
         var courseSel = document.createElement('select');
+        courseSel.id = fieldId + '-course';
         courseSel.className = 'input';
         var blank = new Option(T('gpa_choose_course'), '-1');
         courseSel.appendChild(blank);
         slotDef.choices.forEach(function (choice, idx) {
+          if (choice.legacy && input.course !== idx) return;
           var o = new Option(text(choice), String(idx));
           if (input.course === idx) o.selected = true;
           courseSel.appendChild(o);
@@ -776,8 +842,10 @@
       row.appendChild(courseCell);
 
       var levelSel = document.createElement('select');
+      levelSel.id = fieldId + '-level';
       levelSel.className = 'input';
       slotDef.levels.forEach(function (level) {
+        if (level.legacy && input.level !== level.id) return;
         var o = new Option(text(level.label), level.id);
         if (input.level === level.id) o.selected = true;
         levelSel.appendChild(o);
@@ -797,40 +865,76 @@
         scoreInput = document.createElement('select');
         scoreInput.className = 'input';
         scoreInput.appendChild(new Option('—', ''));
-        ['A', 'B', 'C', 'D', 'F'].forEach(function (letter) {
+        ['A', 'B', 'C', 'D', 'E'].forEach(function (letter) {
           var o = new Option(letter, letter);
           if (String(input.score).toUpperCase() === letter) o.selected = true;
           scoreInput.appendChild(o);
         });
       } else {
         scoreInput = document.createElement('input');
-        scoreInput.type = 'number';
+        scoreInput.type = slotDef.kind === 'ib' ? 'number' : 'text';
         scoreInput.className = 'input input--num';
         scoreInput.step = slotDef.kind === 'ib' ? '1' : 'any';
         scoreInput.min = slotDef.kind === 'ib' ? '1' : '0';
         scoreInput.max = slotDef.kind === 'ib' ? '7' : '100';
-        scoreInput.placeholder = slotDef.kind === 'ib' ? '1–7' : '0–100';
+        scoreInput.placeholder = slotDef.kind === 'ib' ? '1–7' : '0–100 / A+…F';
         scoreInput.value = input.score;
       }
-      scoreInput.addEventListener('input', function () {
+      scoreInput.id = fieldId + '-score';
+      scoreInput.setAttribute('aria-label', text(slotDef.label) + ' · ' + T('gpa_score'));
+      function updateScore() {
         input.score = scoreInput.value;
-        state.semesters[state.activeSemester][slotDef.id] = input;
+        var invalid = input.score.trim() !== '' && !scoreInfo(slotDef, input.score);
+        scoreInput.setCustomValidity(invalid ? T('gpa_invalid_score') : '');
+        scoreInput.setAttribute('aria-invalid', String(invalid));
         save(state, false);
         repaint();
-      });
+      }
+      scoreInput.addEventListener('input', updateScore);
       scoreInput.addEventListener('change', function () {
-        input.score = scoreInput.value;
-        state.semesters[state.activeSemester][slotDef.id] = input;
-        save(state, false);
-        repaint();
+        updateScore();
+        if (!scoreInput.validity.valid) scoreInput.reportValidity();
       });
       scoreCell.appendChild(scoreInput);
       row.appendChild(scoreCell);
 
-      row.appendChild(h.el('div', 'shsid-cell shsid-cell--num', String(rowResult && rowResult.selected && !rowResult.groupExcluded ? rowResult.credit : (levelOf(slotDef, input.level).credit || slotDef.credit))));
+      var creditCell = h.el('label', 'shsid-cell shsid-cell--num');
+      var combined = slotDef.group && slotDef.group.kind === 'matrix';
+      if (combined) {
+        creditCell.textContent = T('gpa_shared_credit');
+      } else {
+        creditCell.appendChild(h.el('span', 'gpa-credit-label', T('gpa_credits')));
+        var creditInput = document.createElement('input');
+        creditInput.type = 'number';
+        creditInput.id = fieldId + '-credits';
+        creditInput.className = 'input';
+        creditInput.step = 'any';
+        creditInput.min = '0';
+        creditInput.placeholder = String(presetCredit(slotDef, input));
+        creditInput.value = input.credit == null ? '' : String(input.credit);
+        creditInput.setAttribute('aria-label', text(slotDef.label) + ' · ' + T('gpa_credits'));
+        creditInput.addEventListener('input', function () {
+          var value = creditInput.valueAsNumber;
+          var invalid = creditInput.validity.badInput || (creditInput.value !== '' && !(value > 0 && Number.isFinite(value)));
+          creditInput.setCustomValidity(invalid ? T('gpa_credit_positive') : '');
+          if (invalid) { creditInput.reportValidity(); return; }
+          if (creditInput.value === '') delete input.credit;
+          else input.credit = value;
+          save(state, false);
+          repaint();
+        });
+        creditInput.addEventListener('blur', function () {
+          if (!creditInput.validity.valid) {
+            creditInput.value = input.credit == null ? '' : input.credit;
+            creditInput.setCustomValidity('');
+          }
+        });
+        creditCell.appendChild(creditInput);
+      }
+      row.appendChild(creditCell);
 
       var pts = h.el('div', 'shsid-cell shsid-cell--points');
-      if (rowResult && rowResult.selected && !rowResult.groupExcluded) {
+      if (rowResult && rowResult.selected && !rowResult.matrixPending && !rowResult.groupExcluded) {
         pts.appendChild(h.el('span', 'shsid-letter', rowResult.score.badge));
         pts.appendChild(h.el('b', '', rowResult.value.toFixed(2)));
       } else if (rowResult && rowResult.selected && rowResult.groupExcluded) {
@@ -842,6 +946,7 @@
       row.appendChild(pts);
       table.appendChild(row);
     });
+    b.appendChild(h.el('p', 'note', T('gpa_credit_help')));
     b.appendChild(table);
 
     var semSummary = h.el('div', 'gpa-sem-summary');
@@ -865,11 +970,12 @@
     var scale = h.card(T('gpa_scale_title'), 'grid');
     var sb = h.el('div', 'card__body shsid-scale');
     var scoreGrid = h.el('div', 'shsid-scale__grid');
+    sb.appendChild(h.el('p', 'note', T('gpa_points_help')));
     PERCENT_BANDS.slice().reverse().forEach(function (band) {
       var item = h.el('div', 'shsid-scale__item');
       item.appendChild(h.el('b', '', band.badge));
-      item.appendChild(h.el('span', '', band.min <= 0 ? '<60' : (band.min >= 93 ? '93+' : Math.round(band.min) + '–' + Math.round(band.max))));
-      item.appendChild(h.el('span', 'shsid-muted-text', band.base.toFixed(1)));
+      item.appendChild(h.el('span', '', band.min <= 0 ? '<60' : (band.min === 96 ? '96–100' : band.min + '–<' + (Math.floor(band.max) + 1))));
+      item.appendChild(h.el('span', 'shsid-muted-text', band.base.toFixed(1) + ' / ' + band.unweighted.toFixed(1)));
       scoreGrid.appendChild(item);
     });
     sb.appendChild(scoreGrid);
@@ -878,11 +984,23 @@
     uniqueLevels(schedule).forEach(function (level) {
       var chip = h.el('span', 'chip');
       chip.appendChild(h.el('b', '', text(level.label)));
-      chip.appendChild(h.el('span', '', ' ' + T('gpa_a_band_points').replace('{v}', Math.max(0, 4.5 + level.offset).toFixed(1))));
+      chip.appendChild(h.el('span', '', ' ' + T('gpa_a_band_points').replace('{v}', Math.max(0, 4.5 + level.offset).toFixed(2))));
       levelWrap.appendChild(chip);
     });
     sb.appendChild(levelWrap);
     var note = h.el('p', 'note', T('gpa_catalog_note'));
+    var profile = h.el('a', '', 'SHSID 2026–27');
+    profile.href = 'https://www.shsid.org/DOCUMENTS/School_Profile.htm';
+    profile.target = '_blank';
+    profile.rel = 'noopener noreferrer';
+    note.appendChild(document.createTextNode(' '));
+    note.appendChild(profile);
+    var source = h.el('a', '', T('gpa_credit_source'));
+    source.href = 'https://github.com/okArelene/shsid-gpa-calculator/blob/fcc525c600c66d3815bb63b89840adf1625895cf/README.md';
+    source.target = '_blank';
+    source.rel = 'noopener noreferrer';
+    note.appendChild(document.createTextNode(' '));
+    note.appendChild(source);
     sb.appendChild(note);
     scale.appendChild(sb);
     frag.appendChild(scale);
@@ -894,6 +1012,8 @@
       heroMeta.appendChild(h.el('span', '', unweightedLine(live)));
       heroMeta.appendChild(h.el('span', '', T('gpa_semesters_count', { n: live.semesterCount })));
       heroMeta.appendChild(h.el('span', '', T('gpa_schedule_max').replace('{v}', live.maxGPA.gpa === null ? '—' : live.maxGPA.gpa.toFixed(3))));
+      meter.hidden = live.weightedGPA === null;
+      fill.style.width = Math.min(100, live.weightedGPA / live.maxGPA.gpa * 100) + '%';
       var current = live.semesters[state.activeSemester];
       semSummary.textContent = '';
       semSummary.appendChild(h.el('span', '', T('gpa_current_semester').replace('{v}', current.gpa === null ? '—' : current.gpa.toFixed(3))));
@@ -903,7 +1023,7 @@
         var r = current.rows.filter(function (row) { return row.slot.id === slotDef.id; })[0];
         var pointsCell = table.children[idx + 1].lastChild;
         pointsCell.textContent = '';
-        if (r && r.selected && !r.groupExcluded) {
+        if (r && r.selected && !r.matrixPending && !r.groupExcluded) {
           pointsCell.appendChild(h.el('span', 'shsid-letter', r.score.badge));
           pointsCell.appendChild(h.el('b', '', r.value.toFixed(2)));
         } else if (r && r.selected && r.groupExcluded) {
@@ -914,8 +1034,8 @@
         }
         var creditCell = table.children[idx + 1].children[3];
         var inp = state.semesters[state.activeSemester][slotDef.id];
-        var selectedLevel = levelOf(slotDef, inp.level);
-        creditCell.textContent = String((r && r.selected && !r.groupExcluded) ? r.credit : (selectedLevel.credit || slotDef.credit));
+        var field = creditCell.querySelector('input');
+        if (field) field.placeholder = String(presetCredit(slotDef, inp));
         table.children[idx + 1].classList.toggle('is-muted', !!(r && r.groupExcluded));
       });
     }
