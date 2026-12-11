@@ -149,6 +149,8 @@
       budget: [],
       vocab: [],
       plans: [],
+      mistakes: [],
+      essays: [],
       folio_subject: [],
       folio_note: [],
       folio_review: []
@@ -1302,6 +1304,7 @@
     if (obj.subjectId) obj.subjectId = normalizeSubjectReference(collection, obj.subjectId);
     clearTombstone(collection, obj.id);      // re-creating something that was deleted
     stamp(obj);
+    if (!Array.isArray(data[collection])) data[collection] = [];
     data[collection].push(obj);
     scheduleSave();
     emit({ type: 'change', collection: collection, id: obj.id, op: 'add', record: obj });
@@ -1539,6 +1542,11 @@
       else if (wk !== 'A' && wk !== 'B') wk = 'all';
       rec.week = wk;
     }
+    if (collection === 'subjects' && rec.art && typeof rec.art === 'object' && !safeArtSrc(rec.art.src)) {
+      var subArt = Object.assign({}, rec.art);
+      delete subArt.src;
+      rec.art = subArt;
+    }
     if (collection === 'settings' && rec.art && typeof rec.art === 'object') {
       Object.keys(rec.art).forEach(function (slot) {
         var v = rec.art[slot];
@@ -1564,7 +1572,7 @@
          cannot resurrect the record) and drop it from the collection. */
       var known = findTombstone(collection, id);
       var knownRev = known ? (known._rev || 0) : 0;
-      if (existing && existing._rev && record._rev && existing._rev >= record._rev) return false;
+      if (existing && (existing._rev || 0) >= (record._rev || 0)) return false;
       if (!existing && knownRev && knownRev >= (record._rev || 0)) return false;
       var arr0 = Store.all(collection);
       for (var d = 0; d < arr0.length; d++) {
@@ -1584,7 +1592,7 @@
       return true;
     }
 
-    if (existing && existing._rev && record._rev && existing._rev >= record._rev) return false;
+    if (existing && (existing._rev || 0) >= (record._rev || 0)) return false;
     /* A record arriving for an id we have already deleted is only a genuine
        undelete when it is strictly newer than the delete. Without this check a
        stale replay (an old copy still queued on the other device, or a late
@@ -2281,6 +2289,112 @@
       overdue: overdue.length,
       high: high.length
     };
+  };
+
+  /* Canonical unified task adapter across homework and todos. */
+  Store.unifiedTasks = function (filter) {
+    filter = filter || {};
+    var includeDone = !!filter.includeDone;
+    var kindFilter = filter.kind || '';
+    var subjFilter = filter.subjectId || '';
+    var dueBefore = filter.dueBefore || '';
+    var dueAfter = filter.dueAfter || '';
+    var today = global.U.today();
+    var defEst = Number(Store.settings().defaultEstimate) || 30;
+    var priOrder = { ui: 0, i: 1, u: 2, normal: 3, low: 4 };
+
+    function toHwPri(p) {
+      var k = String(p || '').toLowerCase();
+      if (k === 'ui' || k === 'high' || k === 'urgent') return 'ui';
+      if (k === 'i' || k === 'u' || k === 'low') return k;
+      return 'normal';
+    }
+    function toTodoPri(p) {
+      var k = String(p || '').toLowerCase();
+      if (k === 'ui' || k === 'i' || k === 'u' || k === 'high' || k === 'urgent') return 'high';
+      if (k === 'low') return 'low';
+      return 'normal';
+    }
+    function validDate(d) {
+      return d && (!global.U.isValidDateKey || global.U.isValidDateKey(d)) ? d : '';
+    }
+    function rankOf(due, hwP, done) {
+      if (done) return 5;
+      if (due && due < today) return 0;
+      if (due === today) return 1;
+      if (hwP === 'ui') return 2;
+      if (hwP === 'i' || hwP === 'u') return 3;
+      return 4;
+    }
+
+    var out = [];
+    if (!kindFilter || kindFilter === 'homework') {
+      Store.all('homework').forEach(function (h) {
+        if (!h || h._del) return;
+        var done = h.status === 'done';
+        if (!includeDone && done) return;
+        if (subjFilter && h.subjectId !== subjFilter) return;
+        var due = validDate(h.dueDate);
+        if (dueBefore && (!due || due > dueBefore)) return;
+        if (dueAfter && (!due || due < dueAfter)) return;
+        var hwP = toHwPri(h.priority);
+        var todoP = toTodoPri(h.priority);
+        var est = Number(h.estMinutes);
+        out.push({
+          id: h.id,
+          kind: 'homework',
+          title: h.title || '',
+          subjectId: h.subjectId || '',
+          dueDate: due,
+          estMinutes: isFinite(est) && est > 0 ? est : defEst,
+          urgencyRank: rankOf(due, hwP, done),
+          priority: h.priority || 'normal',
+          hwPriority: hwP,
+          todoPriority: todoP,
+          done: done,
+          raw: h
+        });
+      });
+    }
+    if (!kindFilter || kindFilter === 'todo') {
+      Store.all('todos').forEach(function (td) {
+        if (!td || td._del) return;
+        var done = !!td.done;
+        if (!includeDone && done) return;
+        if (subjFilter && td.subjectId !== subjFilter) return;
+        var due = validDate(td.dueDate);
+        if (dueBefore && (!due || due > dueBefore)) return;
+        if (dueAfter && (!due || due < dueAfter)) return;
+        var hwP = toHwPri(td.priority);
+        var todoP = toTodoPri(td.priority);
+        var est = Number(td.estMinutes);
+        out.push({
+          id: td.id,
+          kind: 'todo',
+          title: td.title || '',
+          subjectId: td.subjectId || '',
+          dueDate: due,
+          estMinutes: isFinite(est) && est > 0 ? est : 20,
+          urgencyRank: rankOf(due, hwP, done),
+          priority: td.priority || 'normal',
+          hwPriority: hwP,
+          todoPriority: todoP,
+          done: done,
+          raw: td
+        });
+      });
+    }
+
+    out.sort(function (a, b) {
+      if (a.urgencyRank !== b.urgencyRank) return a.urgencyRank - b.urgencyRank;
+      var pa = priOrder[a.hwPriority] !== undefined ? priOrder[a.hwPriority] : 3;
+      var pb = priOrder[b.hwPriority] !== undefined ? priOrder[b.hwPriority] : 3;
+      if (pa !== pb) return pa - pb;
+      var da = a.dueDate || '9999-12-31';
+      var db = b.dueDate || '9999-12-31';
+      return da < db ? -1 : da > db ? 1 : 0;
+    });
+    return out;
   };
 
   global.Store = Store;

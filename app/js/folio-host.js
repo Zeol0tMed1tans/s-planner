@@ -531,7 +531,7 @@
     try {
       Object.keys(COLLS).forEach(function (collection) {
         var key = COLLS[collection];
-        var before = stable((F.data[key] || []).map(plain));
+        var before = stable((F.data[key] || []).map(function (r) { return [!!r._del, plain(r)]; }));
         var previous = {};
         (F.data[key] || []).forEach(function (r) { if (r && r.id) previous[r.id] = r; });
         var next = S.all(collection).map(function (r) {
@@ -544,7 +544,7 @@
           out._upd = t._upd || out._upd; next.push(out);
         });
         F.data[key] = next;
-        if (before !== stable(next.map(plain))) changed = true;
+        if (before !== stable(next.map(function (r) { return [!!r._del, plain(r)]; }))) changed = true;
       });
       if (changed && originalSave) originalSave();
     } finally { hydrating = false; }
@@ -701,6 +701,7 @@
     },
     resume: function () {
       try {
+        if (syncReady) syncFromStore(true);
         var f = hostEl && hostEl.shadowRoot && hostEl.shadowRoot.querySelector('iframe.galaxy-frame');
         /* The galaxy stage stays mounted (hidden) while Notes shows the list.
            Resuming it there kept a full WebGL loop drawing behind the list. */

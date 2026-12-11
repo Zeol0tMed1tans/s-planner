@@ -182,13 +182,40 @@
     wrap.appendChild(col);
 
     var chips = el('div', 'cover__chips');
-    [[nToday, 'banner_due_today'], [nTomorrow, 'banner_due_tomorrow']].forEach(function (pair) {
-      var chip = el('div', 'cover__chip');
+    [
+      [nToday, 'banner_due_today', function () {
+        if (nToday > 0) global.App.go('homework');
+        else if (global.App && global.App.quickAdd) global.App.quickAdd();
+      }],
+      [nTomorrow, 'banner_due_tomorrow', function () {
+        if (nTomorrow > 0) global.App.go('homework');
+        else if (global.App && global.App.quickAdd) global.App.quickAdd();
+      }]
+    ].forEach(function (pair) {
+      var chip = el('button', 'cover__chip cover__chip--btn');
+      chip.type = 'button';
       if (!pair[0]) chip.classList.add('cover__chip--clear');
       chip.appendChild(global.UI.icon('book', 14));
       chip.appendChild(el('span', null, T(pair[1], { n: pair[0] })));
+      chip.addEventListener('click', pair[2]);
       chips.appendChild(chip);
     });
+    var todayLessons = lessonsFor(today).filter(function (l) { return !!(l && l.subjectId && l.start); });
+    if (todayLessons.length) {
+      var nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+      var nextLesson = todayLessons.find(function (l) {
+        var parts = String(l.start).split(':');
+        return parts.length >= 2 && ((+parts[0]) * 60 + (+parts[1])) >= nowMin - 5;
+      });
+      if (nextLesson) {
+        var nextChip = el('button', 'cover__chip cover__chip--btn cover__chip--next');
+        nextChip.type = 'button';
+        nextChip.appendChild(global.UI.icon('clock', 14));
+        nextChip.appendChild(el('span', null, (st.lang === 'zh' ? '下节 · ' : 'Next · ') + global.Store.subjectName(nextLesson.subjectId) + ' ' + nextLesson.start));
+        nextChip.addEventListener('click', function () { global.App.go('timetable'); });
+        chips.appendChild(nextChip);
+      }
+    }
     wrap.appendChild(chips);
     return wrap;
   }
@@ -350,6 +377,26 @@
         main.insertBefore(d, meta.nextSibling);
       } else right.appendChild(d);
     }
+    if (item.status !== 'done') {
+      var fBtn = el('button', 'btn btn--xs btn--focus task__focus', '\u25B6');
+      fBtn.type = 'button';
+      var focusLbl = global.I18N.getLang() === 'zh' ? '开始专注计时' : 'Start Focus timer';
+      fBtn.title = focusLbl;
+      fBtn.setAttribute('aria-label', focusLbl);
+      fBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (global.App && global.App.startFocusTask) {
+          global.App.startFocusTask({
+            id: item.id,
+            kind: 'homework',
+            title: item.title,
+            subjectId: item.subjectId || '',
+            estMinutes: item.estMinutes || 25
+          });
+        }
+      });
+      right.appendChild(fBtn);
+    }
     var exp = el('button', 'task__expand');
     exp.type = 'button';
     exp.setAttribute('aria-label', T('details'));
@@ -501,8 +548,19 @@
 
     var todayBtn = el('button', 'btn btn--sm calbar__today', T('cal_today_btn'));
     todayBtn.type = 'button';
+    var todayKeyNow = U.today();
+    var onToday = (ctx.calCursor === todayKeyNow && ctx.selectedDay === todayKeyNow) ||
+      (ctx.calMode === 'month' && String(ctx.calCursor || '').slice(0, 7) === todayKeyNow.slice(0, 7) && ctx.selectedDay === todayKeyNow);
+    if (!onToday) todayBtn.classList.add('is-needed');
     todayBtn.addEventListener('click', function () { ctx.calCursor = U.today(); ctx.selectedDay = U.today(); global.App.refresh(); });
     bar.appendChild(todayBtn);
+
+    var ttBtn = el('button', 'btn btn--sm btn--ghost calbar__tt');
+    ttBtn.type = 'button';
+    ttBtn.appendChild(global.UI.icon('grid', 14));
+    ttBtn.appendChild(document.createTextNode(T('nav_timetable')));
+    ttBtn.addEventListener('click', function () { global.App.go('timetable'); });
+    bar.appendChild(ttBtn);
 
     var addBtn = el('button', 'btn btn--sm btn--primary calbar__add');
     addBtn.type = 'button';
@@ -535,6 +593,7 @@
       }
       [
         ['book', T('cal_new_homework'), function () { global.Forms.homework(null, { dueDate: chosenDay }); }],
+        ['check', T('todo_new'), function () { global.Forms.todo(null, { dueDate: chosenDay }); }],
         ['calendar', T('cal_new_event'), function () { global.Forms.event(null, { date: chosenDay }); }]
       ].forEach(function (opt) {
         var item = el('button', 'caladd-menu__item');
@@ -578,7 +637,8 @@
     var body = el('div', 'card__body card__body--flush');
     cal.appendChild(body);
 
-    var cursor = ctx.calCursor || U.today();
+    var cursor = U.isValidDateKey(ctx.calCursor) ? ctx.calCursor : U.today();
+    ctx.calCursor = cursor;
     var curDate = U.fromKey(cursor);
 
     function step(dir) {
@@ -592,6 +652,24 @@
     }
     prev.addEventListener('click', function () { step(-1); });
     next.addEventListener('click', function () { step(1); });
+
+    /* Horizontal swipe on touch devices to step months or weeks smoothly. */
+    (function attachCalSwipe(elTarget) {
+      var sx = 0, sy = 0, tracking = false;
+      elTarget.addEventListener('touchstart', function (e) {
+        if (!e.touches || e.touches.length !== 1) { tracking = false; return; }
+        sx = e.touches[0].clientX; sy = e.touches[0].clientY; tracking = true;
+      }, { passive: true });
+      elTarget.addEventListener('touchend', function (e) {
+        if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
+        tracking = false;
+        var dx = e.changedTouches[0].clientX - sx;
+        var dy = e.changedTouches[0].clientY - sy;
+        if (Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+          step(dx < 0 ? 1 : -1);
+        }
+      }, { passive: true });
+    })(body);
 
     if (ctx.calMode === 'month') {
       label.textContent = U.monthName(curDate.getFullYear(), curDate.getMonth(), lang);
@@ -1100,9 +1178,10 @@
     wrap.appendChild(prev);
 
     var date = el('input', 'input tt-weekbar__date'); date.type = 'date'; date.value = selectedDay;
+    date.min = '2020-01-01'; date.max = '2040-12-31';
     date.setAttribute('aria-label', T('tt_choose_date')); date.title = T('tt_choose_date');
     date.addEventListener('change', function () {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value) || isNaN(U.fromKey(date.value).getTime())) return;
+      if (!U.isValidDateKey(date.value)) { date.value = selectedDay; return; }
       ctx.ttDay = date.value; global.App.refresh();
     });
     wrap.appendChild(date);
@@ -1189,7 +1268,14 @@
     imp.type = 'button';
     imp.appendChild(global.UI.icon('plus', 15));
     imp.appendChild(document.createTextNode(global.I18N.getLang() === 'zh' ? '导入课表' : 'Import'));
-    imp.addEventListener('click', function () { if (global.TimetableImport) global.TimetableImport.open(); });
+    imp.addEventListener('click', function () {
+      if (global.TimetableImport) { global.TimetableImport.open(); return; }
+      if (global.App && global.App.ensureToolsLoaded) {
+        global.App.ensureToolsLoaded(function () {
+          if (global.TimetableImport) global.TimetableImport.open();
+        });
+      }
+    });
     h.appendChild(imp);
 
     var addP = el('button', 'btn btn--sm');
@@ -1312,18 +1398,18 @@
     var names = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
     var wrap = el('div', 'ttdays');
 
-    for (var d = 0; d < dayCount; d++) {
-      var dayCard = el('div', 'ttday' + (d === todayIdx ? ' ttday--today' : ''));
+    for (var d = 0; d < dayCount; d++) { (function (day) {
+      var dayCard = el('div', 'ttday' + (day === todayIdx ? ' ttday--today' : ''));
       var head = el('div', 'ttday__head');
-      var dayTitle = (previewActive && d === 0) ? T('tt_mon_next_week') : T(names[d]);
+      var dayTitle = (previewActive && day === 0) ? T('tt_mon_next_week') : T(names[day]);
       head.appendChild(el('span', 'ttday__name', dayTitle));
-      if (d === todayIdx) head.appendChild(el('span', 'chip chip--outline', T('today')));
-      else if (previewActive && d === 0 && (week === 'A' || week === 'B')) head.appendChild(el('span', 'chip chip--accent', ttFullWeek(week)));
+      if (day === todayIdx) head.appendChild(el('span', 'chip chip--outline', T('today')));
+      else if (previewActive && day === 0 && (week === 'A' || week === 'B')) head.appendChild(el('span', 'chip chip--accent', ttFullWeek(week)));
       dayCard.appendChild(head);
 
       var shown = 0;
       periods.forEach(function (p) {
-        var entry = ttEntryFor(d, p.id, week);
+        var entry = ttEntryFor(day, p.id, week);
         if (!entry || !entry.subjectId) return;
         shown++;
         var row = el('button', 'ttday__row');
@@ -1337,7 +1423,7 @@
         if (extra) sub.appendChild(el('small', '', extra));
         row.appendChild(sub);
         row.appendChild(el('span', 'ttday__p', T('period') + ' ' + p.index + T('period_after')));
-        row.addEventListener('click', function () { Views.ttCellDialog(d, p, week); });
+        row.addEventListener('click', function () { Views.ttCellDialog(day, p, week); });
         dayCard.appendChild(row);
       });
 
@@ -1351,14 +1437,14 @@
         /* Open the first period that is still free on that day. */
         var free = null;
         for (var i = 0; i < periods.length; i++) {
-          var e = ttEntryFor(d, periods[i].id, week);
+          var e = ttEntryFor(day, periods[i].id, week);
           if (!e || !e.subjectId) { free = periods[i]; break; }
         }
-        Views.ttCellDialog(d, free || periods[0], week);
+        Views.ttCellDialog(day, free || periods[0], week);
       });
       dayCard.appendChild(add);
       wrap.appendChild(dayCard);
-    }
+    })(d); }
     return wrap;
   }
 
@@ -1497,9 +1583,11 @@
           String(v.teacher || '').trim() !== String(subj.teacher || '').trim()
         );
         if (infoDiffers) {
+          var syncBody = el('div', 'formgrid');
+          syncBody.appendChild(el('p', 'dlg__text', T('tt_sync_all_body')));
           global.UI.dialog({
             title: T('tt_sync_all_title'),
-            body: el('div', 'formgrid', el('p', 'dlg__text', T('tt_sync_all_body'))),
+            body: syncBody,
             size: 'sm',
             actions: [
               { label: T('tt_sync_one'), value: 'one' },
@@ -1878,22 +1966,22 @@
     var frag = document.createDocumentFragment();
     var lang = global.Store.settings().lang;
     var today = U.today();
-    var tomorrow = U.addDays(today, 1);
-    /* The composer keeps its day as 'today', 'tomorrow' or '' and turns it
-       into a date when used, so a tab left open past midnight stays right.
-       Its title is kept here too, because a tap on a subject or a day
-       re-renders the view. */
+    /* Keep the composer's relative day ('today', 'tomorrow', '') and resolve
+       it dynamically at submit time so a tab left open past midnight stays accurate. */
     var tf = ctx.todoFilter = ctx.todoFilter || { status: 'open', subject: '', draftTitle: '', draftSubject: '', draftWhen: 'today', draftPri: 'normal' };
-    function draftDue() { return tf.draftWhen === 'today' ? today : tf.draftWhen === 'tomorrow' ? tomorrow : ''; }
+    function draftDue() {
+      var td = U.today();
+      return tf.draftWhen === 'today' ? td : tf.draftWhen === 'tomorrow' ? U.addDays(td, 1) : '';
+    }
     var stats = global.Store.todoStats();
+    var todayTotal = (stats.dueToday || 0) + (stats.overdue || 0);
     var active = {};
     global.Store.activeSubjects().forEach(function (s) { active[s.id] = 1; });
-    /* A subject archived or deleted since it was chosen stops filtering. */
     if (tf.subject && !active[tf.subject]) tf.subject = '';
     if (tf.draftSubject && !active[tf.draftSubject]) tf.draftSubject = '';
 
-    /* 1x4 airy summary tiles matching Homework */
-    var tiles = el('div', 'grid4 hw-summary');
+    /* Desktop 1x4 summary tiles (hidden on mobile in favour of live filter pill counts) */
+    var tiles = el('div', 'grid4 hw-summary todo-summary');
     function tile(label, value, cls) {
       var t = el('div', 'tile' + (cls ? ' ' + cls : ''));
       t.appendChild(el('div', 'tile__label', label));
@@ -1901,12 +1989,12 @@
       return t;
     }
     tiles.appendChild(tile(T('todo_open'), stats.open));
-    tiles.appendChild(tile(T('todo_today'), stats.dueToday, stats.dueToday ? 'tile--warn' : ''));
+    tiles.appendChild(tile(T('todo_today'), todayTotal, todayTotal ? 'tile--warn' : ''));
     tiles.appendChild(tile(T('todo_priority'), stats.high, stats.high ? 'tile--danger' : ''));
     tiles.appendChild(tile(T('todo_done'), stats.done, stats.done ? 'tile--ok' : ''));
     frag.appendChild(tiles);
 
-    /* Quick-Add Composer card synced with today's subjects */
+    /* Zero-flicker Quick-Add Composer: toggles update in place without rebuilding DOM */
     var compCard = card(null, null);
     compCard.classList.add('todo-compose');
     var cb = el('div', 'card__body card__body--tight');
@@ -1920,30 +2008,29 @@
     cInp.setAttribute('enterkeyhint', 'done');
     cInp.maxLength = global.Forms.TODO_TITLE_MAX;
     cInp.value = tf.draftTitle || '';
-    cInp.addEventListener('input', function () { tf.draftTitle = cInp.value; });
-
-    var cSubj = document.createElement('select');
-    cSubj.className = 'input';
-    cSubj.setAttribute('aria-label', T('subject'));
-    cSubj.appendChild(new Option(G('— ' + T('unassigned') + ' —', T('unassigned')), ''));
-    global.Store.activeSubjects().forEach(function (x) {
-      var o = new Option(global.Store.subjectName(x.id), x.id);
-      if (tf.draftSubject === x.id) o.selected = true;
-      cSubj.appendChild(o);
+    cInp.addEventListener('input', function () {
+      tf.draftTitle = cInp.value;
+      cMain.classList.remove('is-nudge');
     });
-    cSubj.addEventListener('change', function () { tf.draftSubject = cSubj.value; global.App.refresh(); });
 
     function submitComposer() {
-      var title = cInp.value.trim();
-      if (!title) {
-        global.Forms.todo(null, { subjectId: tf.draftSubject || '', dueDate: draftDue(), priority: tf.draftPri || 'normal' });
+      var raw = cInp.value.trim();
+      if (!raw) {
+        cMain.classList.remove('is-nudge');
+        void cMain.offsetWidth;
+        cMain.classList.add('is-nudge');
+        cInp.focus();
+        global.UI.toast(T('todo_quick_placeholder'), 'warn');
         return;
       }
-      /* Cleared first, so a second Return cannot add it twice. */
+      var parsed = global.Forms.parseQuickLine ? global.Forms.parseQuickLine(raw) : null;
       cInp.value = '';
       tf.draftTitle = '';
       global.Forms.addTodo({
-        title: title, priority: tf.draftPri, dueDate: draftDue(), subjectId: tf.draftSubject || ''
+        title: (parsed && parsed.title) ? parsed.title : raw,
+        priority: (parsed && parsed.priority) ? parsed.priority : tf.draftPri,
+        dueDate: (parsed && parsed.dueDate) ? parsed.dueDate : draftDue(),
+        subjectId: (parsed && parsed.subjectId) ? parsed.subjectId : (tf.draftSubject || '')
       });
     }
     cInp.addEventListener('keydown', function (e) { if (todoQuickKey(e)) { e.preventDefault(); submitComposer(); } });
@@ -1954,58 +2041,107 @@
     cAdd.appendChild(document.createTextNode(T('todo_add')));
     cAdd.addEventListener('click', submitComposer);
 
+    var cDet = el('button', 'btn btn--sm btn--ghost todo-compose__details');
+    cDet.type = 'button';
+    cDet.title = T('todo_new');
+    cDet.setAttribute('aria-label', T('todo_new'));
+    cDet.appendChild(global.UI.icon('edit', 14));
+    cDet.appendChild(el('span', 'btn__label', lang === 'zh' ? '详细' : 'Details'));
+    cDet.addEventListener('click', function () {
+      global.Forms.todo(null, {
+        title: cInp.value.trim(),
+        subjectId: tf.draftSubject || '',
+        dueDate: draftDue(),
+        priority: tf.draftPri || 'normal'
+      });
+    });
+
     cMain.appendChild(cInp);
     cMain.appendChild(cAdd);
+    cMain.appendChild(cDet);
     cb.appendChild(cMain);
 
     var cCtrl = el('div', 'todo-compose__controls');
-    cCtrl.appendChild(cSubj);
     var dueOpts = [['today', T('todo_today')], ['tomorrow', T('todo_tomorrow')], ['', T('todo_someday')]];
     var dueGrp = el('div', 'btn-group');
+    dueGrp.setAttribute('role', 'group');
+    dueGrp.setAttribute('aria-label', T('hw_due'));
     dueOpts.forEach(function (pair) {
       var db = el('button', tf.draftWhen === pair[0] ? 'is-active' : '', pair[1]);
       db.type = 'button';
       db.setAttribute('aria-pressed', tf.draftWhen === pair[0] ? 'true' : 'false');
-      db.addEventListener('click', function () { tf.draftWhen = pair[0]; global.App.refresh(); });
+      db.addEventListener('click', function () {
+        tf.draftWhen = pair[0];
+        Array.prototype.forEach.call(dueGrp.children, function (btn) {
+          var on = btn === db;
+          btn.classList.toggle('is-active', on);
+          btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      });
       dueGrp.appendChild(db);
     });
     cCtrl.appendChild(dueGrp);
 
-    var priOrder = ['normal', 'high', 'low'];
-    var priBtn = el('button', 'btn btn--sm' + (tf.draftPri === 'high' ? ' btn--soft' : ''), T('todo_' + (tf.draftPri || 'normal')));
-    priBtn.type = 'button';
-    priBtn.setAttribute('aria-label', T('todo_priority') + ': ' + T('todo_' + (tf.draftPri || 'normal')));
-    priBtn.addEventListener('click', function () {
-      var next = priOrder[(priOrder.indexOf(tf.draftPri || 'normal') + 1) % priOrder.length];
-      tf.draftPri = next;
-      global.App.refresh();
+    var priOpts = [['low', T('todo_low')], ['normal', T('todo_normal')], ['high', T('todo_high')]];
+    var priGrp = el('div', 'btn-group todo-compose__pri');
+    priGrp.setAttribute('role', 'group');
+    priGrp.setAttribute('aria-label', T('todo_priority'));
+    priOpts.forEach(function (pair) {
+      var pb = el('button', (tf.draftPri || 'normal') === pair[0] ? 'is-active' : '', pair[1]);
+      pb.type = 'button';
+      pb.setAttribute('aria-pressed', (tf.draftPri || 'normal') === pair[0] ? 'true' : 'false');
+      pb.addEventListener('click', function () {
+        tf.draftPri = pair[0];
+        Array.prototype.forEach.call(priGrp.children, function (btn) {
+          var on = btn === pb;
+          btn.classList.toggle('is-active', on);
+          btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      });
+      priGrp.appendChild(pb);
     });
-    cCtrl.appendChild(priBtn);
+    cCtrl.appendChild(priGrp);
     cb.appendChild(cCtrl);
 
-    /* Subject chips: today's lessons first, then other subjects up to the
-       limit. A lesson whose subject was archived or deleted is skipped. */
-    var SUBJ_CHIPS_MAX = 8;
+    /* Single clean subject pill picker: today's lessons first, updates in-place */
     var seenSub = {};
     var quickSubs = [];
     global.Store.lessonsFor(today).forEach(function (l) {
       if (l && active[l.subjectId] && !seenSub[l.subjectId]) { seenSub[l.subjectId] = 1; quickSubs.push(l.subjectId); }
     });
     global.Store.activeSubjects().forEach(function (s) {
-      if (!seenSub[s.id] && quickSubs.length < SUBJ_CHIPS_MAX) { seenSub[s.id] = 1; quickSubs.push(s.id); }
+      if (!seenSub[s.id]) { seenSub[s.id] = 1; quickSubs.push(s.id); }
     });
     if (quickSubs.length) {
       var sbar = el('div', 'todo-subjbar');
+      var noneChip = el('button', 'todo-subjchip' + (!tf.draftSubject ? ' is-active' : ''));
+      noneChip.type = 'button';
+      noneChip.textContent = T('unassigned');
+      noneChip.setAttribute('aria-pressed', !tf.draftSubject ? 'true' : 'false');
+      noneChip.addEventListener('click', function () {
+        tf.draftSubject = '';
+        Array.prototype.forEach.call(sbar.children, function (ch) {
+          var on = ch === noneChip;
+          ch.classList.toggle('is-active', on);
+          ch.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      });
+      sbar.appendChild(noneChip);
       quickSubs.forEach(function (sid) {
         var chip = el('button', 'todo-subjchip' + (tf.draftSubject === sid ? ' is-active' : ''));
         chip.type = 'button';
+        chip.setAttribute('aria-pressed', tf.draftSubject === sid ? 'true' : 'false');
         var dot = el('span', 'todo-subjchip__dot');
         dot.style.background = global.Store.subjectColor(sid);
         chip.appendChild(dot);
         chip.appendChild(document.createTextNode(global.Store.subjectName(sid)));
         chip.addEventListener('click', function () {
           tf.draftSubject = tf.draftSubject === sid ? '' : sid;
-          global.App.refresh();
+          Array.prototype.forEach.call(sbar.children, function (ch) {
+            var on = tf.draftSubject ? (ch === chip) : (ch === noneChip);
+            ch.classList.toggle('is-active', on);
+            ch.setAttribute('aria-pressed', on ? 'true' : 'false');
+          });
         });
         sbar.appendChild(chip);
       });
@@ -2014,15 +2150,22 @@
     compCard.appendChild(cb);
     frag.appendChild(compCard);
 
-    /* Filter bar */
+    /* Filter bar with live counts inside pills */
     var fc = card(null, null);
     fc.classList.add('hw-filters');
     var fb = el('div', 'card__body card__body--tight');
     var row = el('div', 'hstack hw-filter__primary');
     var seg = el('div', 'btn-group');
-    [['open', 'todo_open'], ['today', 'todo_today'], ['high', 'todo_priority'], ['done', 'todo_done']].forEach(function (o) {
-      var b2 = el('button', tf.status === o[0] ? 'is-active' : '', T(o[1]));
+    [
+      ['open', 'todo_open', stats.open],
+      ['today', 'todo_today', todayTotal],
+      ['high', 'todo_priority', stats.high],
+      ['done', 'todo_done', stats.done]
+    ].forEach(function (o) {
+      var b2 = el('button', tf.status === o[0] ? 'is-active' : '');
       b2.type = 'button';
+      b2.appendChild(document.createTextNode(T(o[1]) + ' '));
+      b2.appendChild(el('span', 'todo-tabcount', '(' + o[2] + ')'));
       b2.addEventListener('click', function () { tf.status = o[0]; global.App.refresh(); });
       seg.appendChild(b2);
     });
@@ -2045,7 +2188,6 @@
     if (stats.done > 0) {
       var clr = el('button', 'btn btn--sm btn--ghost', T('todo_clear_done'));
       clr.type = 'button';
-      /* Acts at once and offers Undo, like every other delete. */
       clr.addEventListener('click', function () {
         var gone = global.Store.all('todos').filter(function (t) { return !!t.done; })
           .map(function (t) { return global.U.deepClone(t); });
@@ -2069,10 +2211,13 @@
     fc.appendChild(fb);
     frag.appendChild(fc);
 
-    /* Filtered To-Do List */
+    /* Filtered To-Do List (Today filter includes overdue open To-Dos) */
     var items = sortTodos(global.Store.all('todos').filter(function (t) {
       if (tf.status === 'open' && t.done) return false;
-      if (tf.status === 'today' && (t.done || todoDue(t) !== today)) return false;
+      if (tf.status === 'today') {
+        var tdKey = todoDue(t);
+        if (t.done || !tdKey || tdKey > today) return false;
+      }
       if (tf.status === 'high' && (t.done || t.priority !== 'high')) return false;
       if (tf.status === 'done' && !t.done) return false;
       if (tf.subject && t.subjectId !== tf.subject) return false;
@@ -2085,7 +2230,7 @@
     var noteCount = items.length ? subjectNoteCounts() : null;
     if (!items.length) {
       lb.appendChild(global.UI.empty(T('todo_empty'), T('todo_new'), function () {
-        global.Forms.todo(null, { subjectId: tf.subject || tf.draftSubject || '', dueDate: tf.status === 'today' ? today : '' });
+        global.Forms.todo(null, { subjectId: tf.subject || tf.draftSubject || '', dueDate: tf.status === 'today' ? U.today() : '' });
       }));
     } else {
       items.forEach(function (t) {
@@ -2155,6 +2300,47 @@
         rowEl.appendChild(body);
 
         var acts = el('div', 'todo-item__actions');
+        if (!t.done) {
+          var focusTodoBtn = el('button', 'btn btn--sm btn--focus', '\u25B6 ' + (lang === 'zh' ? '专注' : 'Focus'));
+          focusTodoBtn.type = 'button';
+          focusTodoBtn.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            if (global.App && global.App.startFocusTask) {
+              global.App.startFocusTask({
+                id: t.id,
+                kind: 'todo',
+                title: t.title,
+                subjectId: t.subjectId || '',
+                estMinutes: t.estMinutes || 20
+              });
+            }
+          });
+          acts.appendChild(focusTodoBtn);
+        }
+        if (!t.done) {
+          var tmr = U.addDays(U.today(), 1);
+          if (todoDue(t) !== tmr) {
+            var deferBtn = el('button', 'btn btn--sm btn--ghost todo-defer-btn', T('todo_tomorrow'));
+            deferBtn.type = 'button';
+            deferBtn.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              var prevDue = t.dueDate || '';
+              var targetDay = U.addDays(U.today(), 1);
+              global.Store.patch('todos', t.id, { dueDate: targetDay });
+              global.Forms.syncTodoToHomework(t, { dueDate: targetDay });
+              global.App.refresh();
+              global.UI.toast(T('toast_saved'), 'ok', {
+                label: T('undo'), undo: true, onClick: function () {
+                  if (!global.Store.get('todos', t.id)) return;
+                  global.Store.patch('todos', t.id, { dueDate: prevDue });
+                  global.Forms.syncTodoToHomework(t, { dueDate: prevDue });
+                  global.App.refresh();
+                }
+              });
+            });
+            acts.appendChild(deferBtn);
+          }
+        }
         if (t.subjectId) {
           var openNote = el('button', 'btn btn--sm btn--ghost', T('todo_open_notes'));
           openNote.type = 'button';
@@ -2165,8 +2351,6 @@
           });
           acts.appendChild(openNote);
         }
-        /* Opens the linked homework, or moves an open to-do there. A link to
-           a homework deleted since then shows nothing. */
         var linkedHw = t.promotedHomeworkId ? global.Store.get('homework', t.promotedHomeworkId) : null;
         if (linkedHw || !t.done) {
           var prom = el('button', 'btn btn--sm btn--ghost', '\u2192 ' + T('homework'));
@@ -2197,16 +2381,18 @@
     var s = global.Store.settings();
     var all = global.Store.all('homework');
     var f = ctx.hwFilter || { status: 'open', subject: '', category: '', tag: '', q: '' };
-    var hwTab = ctx.hwTab === 'todo' ? 'todo' : 'homework';
+    var hwTab = ctx.hwTab === 'todo' ? 'todo' : (ctx.hwTab === 'finished' ? 'finished' : 'homework');
     var st = global.Store.stats();
     var ts = global.Store.todoStats ? global.Store.todoStats() : { open: 0 };
+    var finCount = all.filter(function (h) { return h.status === 'done' && !global.CALC.isScored(h); }).length;
 
-    /* Top workspace switcher: Homework | To-Do (synced with Subjects, Calendar & Notes) */
+    /* Top workspace switcher: Homework | To-Do | Finished */
     var modebar = el('div', 'btn-group todo-modebar');
     modebar.setAttribute('role', 'tablist');
     [
       ['homework', T('homework'), st.open],
-      ['todo', T('todo_title'), ts.open]
+      ['todo', T('todo_title'), ts.open],
+      ['finished', T('nav_finished'), finCount]
     ].forEach(function (pair) {
       var b = el('button', hwTab === pair[0] ? 'is-active' : '');
       b.type = 'button';
@@ -2218,14 +2404,44 @@
       b.addEventListener('click', function () {
         if (ctx.hwTab === pair[0]) return;
         /* A tab switch is a history step, so Back returns to the other tab. */
-        global.App.go('homework', pair[0] === 'todo' ? 'todo' : '');
+        global.App.go('homework', pair[0] === 'homework' ? '' : pair[0]);
       });
       modebar.appendChild(b);
     });
     frag.appendChild(modebar);
 
+    if (hwTab !== 'finished') {
+      var zhBridge = s.lang === 'zh';
+      var bridgeRow = el('div', 'ctxbridges');
+      var bQuick = el('button', 'ctxbridges__chip ctxbridges__chip--quick');
+      bQuick.type = 'button';
+      bQuick.appendChild(global.UI.icon('plus', 14));
+      bQuick.appendChild(document.createTextNode(T('quick_add')));
+      bQuick.addEventListener('click', function () {
+        if (global.App && global.App.quickAdd) global.App.quickAdd();
+      });
+      var bPlan = el('button', 'ctxbridges__chip');
+      bPlan.type = 'button';
+      bPlan.appendChild(global.UI.icon('clock', 14));
+      bPlan.appendChild(document.createTextNode(zhBridge ? '今晚计划' : 'Plan Tonight'));
+      bPlan.addEventListener('click', function () { global.App.go('tool', 'dayplan'); });
+      var bFc = el('button', 'ctxbridges__chip');
+      bFc.type = 'button';
+      bFc.appendChild(global.UI.icon('chart', 14));
+      bFc.appendChild(document.createTextNode(zhBridge ? '作业量预测' : 'Forecast'));
+      bFc.addEventListener('click', function () { global.App.go('tool', 'workload'); });
+      bridgeRow.appendChild(bQuick);
+      bridgeRow.appendChild(bPlan);
+      bridgeRow.appendChild(bFc);
+      frag.appendChild(bridgeRow);
+    }
+
     if (hwTab === 'todo') {
       frag.appendChild(Views.todoWorkspace(ctx));
+      return frag;
+    }
+    if (hwTab === 'finished') {
+      frag.appendChild(Views.finished(ctx));
       return frag;
     }
 
@@ -3335,10 +3551,20 @@
     var gMethod = f.method || s.method || 'mean';
     var gExamMethod = f.examMethod || s.examMethod || 'points';
 
-    var res = global.CALC.compute(done, {
-      cutoff: s.cutoff, from: f.from, to: f.to, method: gMethod, examMethod: gExamMethod
+    var cutoff = s.cutoff === undefined ? global.CALC.CUTOFF_DEFAULT : s.cutoff;
+    var eligibleDone = done.filter(function (h) {
+      if (!h || h.status !== 'done') return false;
+      var when = h.completedAt || h.dueDate || h.assignedDate || '';
+      var day = when ? String(when).slice(0, 10) : '';
+      if (cutoff && day && day < cutoff) return false;
+      if (f.from && day && day < f.from) return false;
+      if (f.to && day && day > f.to) return false;
+      return global.CALC.isScored(h);
     });
-    var lvNotice2 = Views.letterValueNotice(done);
+    var res = global.CALC.compute(eligibleDone, {
+      cutoff: '', method: gMethod, examMethod: gExamMethod
+    });
+    var lvNotice2 = Views.letterValueNotice(eligibleDone);
 
     /* controls */
     var cc = card(T('grades'), 'chart');
@@ -3395,6 +3621,14 @@
     });
     methodSel.addEventListener('change', function () { f.method = methodSel.value; global.App.refresh(); });
     fr.appendChild(methodSel);
+
+    var gpaBridge = el('button', 'ctxbridges__chip');
+    gpaBridge.type = 'button';
+    gpaBridge.appendChild(global.UI.icon('calc', 14));
+    gpaBridge.appendChild(document.createTextNode(lang === 'zh' ? 'SHSID GPA 计算' : 'SHSID GPA'));
+    gpaBridge.addEventListener('click', function () { global.App.go('tool', 'gpacalc'); });
+    fr.appendChild(gpaBridge);
+
     cb.appendChild(fr);
 
     /* headline */
@@ -3497,7 +3731,7 @@
     /* exam letters, itemised */
     if (res.byCategory.exam.count) {
       db.appendChild(el('div', 'section-title', T('cat_exam_full')));
-      var examList = done.filter(function (h) { return h.category === 'exam'; })
+      var examList = eligibleDone.filter(function (h) { return h.category === 'exam'; })
         .sort(function (a, b) { return (a.completedAt || '') < (b.completedAt || '') ? -1 : 1; });
       var ekv = el('div', 'kv');
       examList.forEach(function (h) {
@@ -3534,12 +3768,7 @@
     frag.appendChild(dc);
 
     /* project scores — latest per subject, and the average over all */
-    var projList = done.filter(function (h) {
-      var day = String(h.completedAt || h.dueDate || h.assignedDate || '').slice(0, 10);
-      if (f.from && day && day < f.from) return false;
-      if (f.to && day && day > f.to) return false;
-      return true;
-    });
+    var projList = eligibleDone;
     var pc = card(T('cat_project_full'), 'star');
     var pcb = el('div', 'card__body');
     pcb.appendChild(Views.projectTiles(res, projList, ctx));
@@ -3605,7 +3834,7 @@
       var detail = el('div', 'subjdetail');
       detail.hidden = true;
 
-      var mine = done.filter(function (h) { return h.subjectId === subj.id; });
+      var mine = eligibleDone.filter(function (h) { return h.subjectId === subj.id; });
       var cats = el('div', 'subjdetail__cats');
       [['homework', 'grades_hw_avg'], ['test', 'grades_test_avg'],
        ['project', 'grades_project_avg'], ['exam', 'grades_exam_avg']].forEach(function (c) {
@@ -3872,7 +4101,7 @@
         }
         if (r.behind) {
           updStatus.textContent = T('update_ready', { v: r.version || r.latest });
-          if (global.App && global.App.go) global.App.go('tool:update');
+          if (global.App && global.App.go) global.App.go('tool', 'update');
         } else {
           updStatus.textContent = T('upd_uptodate') + SEP(' \u00b7 ') + (global.APP_VERSION || r.current);
           global.UI.toast(G(T('upd_uptodate') + ' \u2014 ' + (global.APP_VERSION || r.current), T('updates_uptodate', { v: global.APP_VERSION || r.current })), 'ok');
@@ -3884,18 +4113,10 @@
     centerBtn.appendChild(global.UI.icon('download', 14));
     centerBtn.appendChild(document.createTextNode(T('upd_open_center')));
     centerBtn.addEventListener('click', function () {
-      if (global.App && global.App.go) global.App.go('tool:update');
-    });
-    var replayBtn = el('button', 'btn btn--sm btn--ghost');
-    replayBtn.type = 'button';
-    replayBtn.appendChild(global.UI.icon('sparkle', 14));
-    replayBtn.appendChild(document.createTextNode(T('upd_replay_intro')));
-    replayBtn.addEventListener('click', function () {
-      if (global.App && global.App.celebrateUpdate) global.App.celebrateUpdate();
+      if (global.App && global.App.go) global.App.go('tool', 'update');
     });
     relAct.appendChild(checkBtn);
     relAct.appendChild(centerBtn);
-    relAct.appendChild(replayBtn);
     relAct.appendChild(updStatus);
     b.appendChild(relAct);
     c.appendChild(b);
@@ -3928,27 +4149,10 @@
       var more = el('div', 'relhead__meta', lang === 'zh' ? '正在载入完整版本历史…' : 'Loading full version history…');
       more.style.cssText = 'text-align:center;padding:12px 0;opacity:.7;';
       frag.appendChild(more);
-      if (!global.__RELEASES_LOADING) {
-        global.__RELEASES_LOADING = true;
-        try {
-          var rUrl = new URL('js/release.js' + (global.APP_BUILD ? '?v=' + encodeURIComponent(global.APP_BUILD) : ''), global.location.href);
-          try {
-            var pc = new URL(global.location.href).searchParams.get('sharecode');
-            if (pc && !rUrl.searchParams.get('sharecode')) rUrl.searchParams.set('sharecode', pc);
-          } catch (e) {}
-          var href = rUrl.href;
-          if (global.SYNC && typeof global.SYNC.withRelayQuery === 'function') href = global.SYNC.withRelayQuery(href);
-          var sc = document.createElement('script');
-          sc.src = href;
-          sc.async = true;
-          sc.onload = function () {
-            global.__RELEASES_PARTIAL = false;
-            global.__RELEASES_LOADING = false;
-            if (global.App && global.App.refresh) global.App.refresh();
-          };
-          sc.onerror = function () { global.__RELEASES_LOADING = false; };
-          document.head.appendChild(sc);
-        } catch (e) { global.__RELEASES_LOADING = false; }
+      if (global.App && global.App.ensureReleaseLoaded) {
+        global.App.ensureReleaseLoaded(function () {
+          if (global.App && global.App.refresh) global.App.refresh();
+        });
       }
     }
     return frag;

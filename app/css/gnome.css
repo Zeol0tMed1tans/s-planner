@@ -1791,6 +1791,49 @@ html[data-skin="gnome"]:not(#_) .periodic__element.is-match { box-shadow: 0 0 0 
 html[data-skin="gnome"]:not(#_) .main--folio { padding: 0 !important; }
 html[data-skin="gnome"]:not(#_) .folio-host { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; }
 html[data-skin="gnome"]:not(#_) .topbar__noteadd { background: transparent !important; }
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .topbar {
+  background: rgba(14, 18, 30, 0.72) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35) !important;
+  color: #f3f6ff !important;
+  backdrop-filter: blur(18px) saturate(1.4) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.4) !important;
+}
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .topbar__title { color: #f7f9ff !important; }
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .topbar__sub { color: rgba(226, 234, 255, 0.72) !important; }
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .topbar :is(.iconbtn, .topbar__noteadd, .topbar__notesmode) {
+  color: #f3f6ff !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .tabbar {
+  background: rgba(14, 18, 30, 0.80) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: none !important;
+  backdrop-filter: blur(20px) saturate(1.4) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(1.4) !important;
+}
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .tabbar > button {
+  color: rgba(232, 238, 255, 0.72) !important;
+}
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .tabbar > button.is-active {
+  color: #8cc4ff !important;
+  background: rgba(53, 132, 228, 0.22) !important;
+}
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .sidebar {
+  background: rgba(16, 20, 34, 0.92) !important;
+  color: #f3f6ff !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.12) !important;
+  backdrop-filter: blur(22px) saturate(1.3) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.3) !important;
+}
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .sidebar .navitem {
+  color: rgba(236, 241, 255, 0.86) !important;
+}
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .sidebar .navitem.is-active {
+  background: rgba(53, 132, 228, 0.25) !important;
+  color: #ffffff !important;
+}
 
 /* ------------------------------------------------------------------ */
 /* 7. Utilities                                                        */
@@ -1814,37 +1857,78 @@ html[data-skin="gnome"]:not(#_) [style*="border-left-color: rgb(139, 92, 246)"] 
   html[data-skin="gnome"]:not(#_) .main, html[data-skin="gnome"]:not(#_) .main:not(.main--folio) { padding: calc(var(--gn-header-h) + 18px) 18px 36px !important; gap: 18px !important; }
 }
 
-/* Below 981px the sidebar is an overlay drawer (AdwOverlaySplitView) and
-   the views move to the bottom view switcher bar. */
-@media (max-width: 980px) {
+/* Tablet (761px..980px): keep a slim persistent sidebar matching sidebarOffCanvas(). */
+@media (min-width: 761px) and (max-width: 980px) {
+  html[data-skin="gnome"] { --gn-sidebar-w: 204px !important; --responsive-side-w: 204px !important; }
+  html[data-skin="gnome"]:not(#_) .sidebar { width: var(--gn-sidebar-w) !important; transform: none !important; }
+  html[data-skin="gnome"]:not(#_) .topbar { left: var(--gn-sidebar-w) !important; }
+  html[data-skin="gnome"]:not(#_) .main, html[data-skin="gnome"]:not(#_) .main:not(.main--folio) {
+    margin-left: var(--gn-sidebar-w) !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  html[data-skin="gnome"]:not(#_) .rail { position: static; gap: 18px !important; }
+  html[data-skin="gnome"]:not(#_) .tabbar { display: none !important; }
+}
+
+/* Phones (<= 760px) or short landscape viewports: off-canvas drawer + bottom tabbar. */
+@media (max-width: 760px), (max-height: 499px) {
   html[data-skin="gnome"] { --gn-sidebar-w: min(280px, 85vw) !important; --responsive-side-w: 0px !important; }
   html[data-skin="gnome"]:not(#_) .sidebar {
     width: var(--gn-sidebar-w) !important;
-    z-index: 90;
+    z-index: 95 !important;
     transform: translateX(-104%) !important;
     transition: transform var(--gn-dur) var(--gn-ease) !important;
     box-shadow: none !important;
+    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
   }
-  html[data-skin="gnome"]:not(#_) .sidebar.is-open { transform: none !important; box-shadow: 0 0 0 1px var(--gn-sidebar-border), 0 0 14px 5px rgba(0, 0, 6, 0.15) !important; }
-  html[data-skin="gnome"]:not(#_) .topbar { left: 0 !important; }
-  html[data-skin="gnome"]:not(#_) .main, html[data-skin="gnome"]:not(#_) .main:not(.main--folio) { margin-left: 0 !important; padding: calc(var(--gn-header-h) + 12px) 12px calc(var(--gn-bar-h) + 36px + env(safe-area-inset-bottom)) !important; gap: 18px !important; }
-  html[data-skin="gnome"]:not(#_) .tabbar { display: flex !important; position: fixed !important; }
-  html[data-skin="gnome"]:not(#_) .main__col { gap: 18px !important; }
-  html[data-skin="gnome"]:not(#_) .rail { position: static; gap: 18px !important; }
+  html[data-skin="gnome"]:not(#_) .sidebar.is-open { transform: none !important; box-shadow: 0 0 0 1px var(--gn-sidebar-border), 0 0 18px 6px rgba(0, 0, 6, 0.22) !important; }
+  html[data-skin="gnome"]:not(#_) .sidebar-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 92;
+    background: rgba(0, 0, 6, 0.36);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--gn-dur) var(--gn-ease);
+  }
+  html[data-skin="gnome"]:not(#_) .sidebar-scrim.is-open { opacity: 1; pointer-events: auto; }
+  html[data-skin="gnome"]:not(#_) .sidebar__close { display: inline-grid !important; }
+  html[data-skin="gnome"]:not(#_) .sidebar .navitem--in-tabbar { display: none !important; }
+  html[data-skin="gnome"]:not(#_) .topbar {
+    left: 0 !important;
+    padding-top: env(safe-area-inset-top, 0px) !important;
+    min-height: calc(var(--gn-header-h) + env(safe-area-inset-top, 0px)) !important;
+  }
+  html[data-skin="gnome"]:not(#_) .main, html[data-skin="gnome"]:not(#_) .main:not(.main--folio) {
+    margin-left: 0 !important;
+    padding: calc(var(--gn-header-h) + env(safe-area-inset-top, 0px) + 12px) 12px calc(var(--gn-bar-h) + 36px + env(safe-area-inset-bottom, 0px)) !important;
+    gap: 16px !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  html[data-skin="gnome"]:not(#_) .tabbar {
+    display: flex !important;
+    position: fixed !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+    height: calc(var(--gn-bar-h) + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  html[data-skin="gnome"]:not(#_) .main__col { gap: 16px !important; }
+  html[data-skin="gnome"]:not(#_) .rail { position: static; gap: 16px !important; }
   html[data-skin="gnome"]:not(#_) .topbar__titles { position: static; translate: none !important; flex: 1 1 auto; max-width: none; padding-left: 6px !important; }
-  html[data-skin="gnome"]:not(#_) .searchbox { min-width: 0; flex: 0 1 150px; }
-  html[data-skin="gnome"]:not(#_) .main:not(.main--folio) { grid-template-columns: minmax(0, 1fr) !important; }
+  html[data-skin="gnome"]:not(#_) .searchbox { min-width: 0; flex: 0 1 130px; }
   html[data-skin="gnome"]:not(#_) #app:has(#sidebar-toggle) .topbar { padding-left: 7px !important; }
-  html[data-skin="gnome"]:not(#_) #toastRoot, html[data-skin="gnome"]:not(#_) .toastroot { bottom: calc(var(--gn-bar-h) + 12px + env(safe-area-inset-bottom)) !important; }
-  html[data-skin="gnome"]:not(#_) .tabbar > button { flex-direction: row; gap: 6px !important; padding: 0 6px !important; min-height: 34px !important; }
-  html[data-skin="gnome"]:not(#_) .tabbar > button span { font-size: 1em !important; }
-}
-
-/* Narrow: the view switcher bar uses icon-over-label buttons. */
-@media (max-width: 720px) {
+  html[data-skin="gnome"]:not(#_) #toastRoot, html[data-skin="gnome"]:not(#_) .toastroot { bottom: calc(var(--gn-bar-h) + 12px + env(safe-area-inset-bottom, 0px)) !important; }
   html[data-skin="gnome"]:not(#_) .tabbar > button { flex-direction: column; gap: 0 !important; padding: 4px 0 3px !important; min-height: 0 !important; }
   html[data-skin="gnome"]:not(#_) .tabbar > button span { font-size: .75rem !important; }
-  html[data-skin="gnome"]:not(#_) .topbar > .iconbtn:nth-last-child(2) { display: none; }
+  html[data-skin="gnome"]:not(#_) .calbar__quickadd { display: none !important; }
+  html[data-skin="gnome"]:not(#_) .calbar__today { display: inline-flex !important; margin-left: auto; }
+  html[data-skin="gnome"]:not(#_) .todo-modebar {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    width: 100%;
+  }
+  html[data-skin="gnome"]:not(#_) .todo-modebar > button { min-width: 0; padding: 0 6px !important; font-size: .88em !important; }
+  html[data-skin="gnome"]:not(#_) .todo-summary { display: none !important; }
 }
 
 @media (max-width: 860px) {
@@ -1895,3 +1979,65 @@ html[data-skin="gnome"]:not(#_) .toast { animation: gn-fade var(--gn-dur) var(--
 }
 
 html[data-skin="gnome"]:not(#_) .topbar__grow { display: block !important; flex: 1 1 auto !important; min-width: 0; }
+
+/* V9.2.0 Elevation Bill Semantic Token Overrides for GNOME/Adwaita */
+html[data-skin="gnome"]:not(#_) .tabbar > button {
+  min-width: 0 !important;
+  padding: 5px 2px !important;
+}
+html[data-skin="gnome"]:not(#_) .tabbar > button > span {
+  font-size: 10px !important;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-skin="gnome"]:not(#_) :is(.toolgroups__pill, .ctxbridges__chip, .toolsec, .fastnotes__item) {
+  background: var(--gn-card, var(--surface)) !important;
+  border-color: var(--gn-border, var(--border)) !important;
+  color: var(--gn-text, var(--text)) !important;
+}
+html[data-skin="gnome"]:not(#_) .toolgroups__pill.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent) !important;
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent) !important;
+  color: var(--accent) !important;
+}
+html[data-skin="gnome"]:not(#_) .btn--focus {
+  background: color-mix(in srgb, var(--accent) 14%, var(--gn-card, var(--surface))) !important;
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--gn-border, var(--border))) !important;
+  color: var(--accent) !important;
+}
+html[data-skin="gnome"]:not(#_) .focusdock {
+  background: var(--gn-card, var(--surface)) !important;
+  border: 1px solid var(--gn-border, var(--border)) !important;
+  color: var(--gn-text, var(--text)) !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .18) !important;
+}
+@media (max-width: 760px), (max-height: 499px) {
+  html[data-skin="gnome"]:not(#_) .focusdock {
+    bottom: calc(64px + 12px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  html[data-skin="gnome"]:not(#_) body[data-view="folio"] .topbar {
+    gap: 5px !important;
+    padding-inline: 8px !important;
+  }
+  html[data-skin="gnome"]:not(#_) body[data-view="folio"] .topbar__titles {
+    min-width: 68px !important;
+    max-width: none !important;
+    flex: 1 1 auto !important;
+  }
+  html[data-skin="gnome"]:not(#_) body[data-view="folio"] .topbar .searchbox {
+    display: none !important;
+  }
+  html[data-skin="gnome"]:not(#_) body[data-view="folio"] .topbar .iconbtn,
+  html[data-skin="gnome"]:not(#_) body[data-view="folio"] .topbar__noteadd {
+    width: 34px !important;
+    min-width: 34px !important;
+    height: 34px !important;
+  }
+  html[data-skin="gnome"]:not(#_) body[data-view="folio"] .topbar__notesmode {
+    padding: 4px 8px !important;
+    font-size: 11.5px !important;
+    min-height: 30px !important;
+  }
+}

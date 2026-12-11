@@ -42,7 +42,7 @@
         label: L('y =', 'y ='),
         name: 'expr', value: 'sin(x)'
       });
-      fExpr.style.flex = '1 1 auto';
+      fExpr.style.flex = '1 1 180px';
       fExpr.style.minWidth = '0';
       row.appendChild(fExpr);
 
@@ -205,9 +205,11 @@
           ctx.beginPath();
           var started = false, prevY = null;
           var jump = (ymax - ymin) * 4;
+          var signJump = (ymax - ymin) * 0.45;
           for (var p = 0; p < pts.length; p++) {
             var pt = pts[p];
-            if (pt.y === null || (prevY !== null && Math.abs(pt.y - prevY) > jump)) {
+            var poleBreak = prevY !== null && pt.y !== null && ((prevY * pt.y < 0 && Math.abs(pt.y - prevY) > signJump) || Math.abs(pt.y - prevY) > jump);
+            if (pt.y === null || poleBreak) {
               started = false;
             }
             if (pt.y !== null) {
@@ -236,6 +238,16 @@
       fExpr._input.addEventListener('input', draw);
       fMin._input.addEventListener('change', draw);
       fMax._input.addEventListener('change', draw);
+      if (global.__graphResizeHandler) global.removeEventListener('resize', global.__graphResizeHandler);
+      global.__graphResizeHandler = U.debounce(function () {
+        if (!document.contains(canvas)) {
+          global.removeEventListener('resize', global.__graphResizeHandler);
+          global.__graphResizeHandler = null;
+          return;
+        }
+        draw();
+      }, 120);
+      global.addEventListener('resize', global.__graphResizeHandler);
       setTimeout(draw, 0);
       return frag;
     }
@@ -250,7 +262,7 @@
     desc: { en: 'Every mistake and its fix', zh: '错题与订正' },
     render: function (ctx) {
       var frag = document.createDocumentFragment();
-      var filter = 'open';
+      var filter = ctx.mistakeFilter || 'open';
 
       var c = global.Views.card(L('Add a mistake', '记录一道错题'), 'flag');
       var b = el('div', 'card__body');
@@ -320,7 +332,7 @@
         var btn = el('button', null, o[1]);
         btn.type = 'button';
         if (filter === o[0]) btn.classList.add('is-active');
-        btn.addEventListener('click', function () { filter = o[0]; global.App.refresh(); });
+        btn.addEventListener('click', function () { ctx.mistakeFilter = o[0]; global.App.refresh(); });
         seg.appendChild(btn);
       });
       lh.appendChild(seg);
@@ -420,8 +432,9 @@
       var rows = [];
 
       function budgetFor(i, n, total) {
-        /* The introduction and conclusion are shorter than a body paragraph. */
+        /* For 2 paragraphs split 50/50; for 3+ reserve ~15% each for intro/conclusion. */
         if (n <= 1) return total;
+        if (n === 2) return i === 0 ? Math.round(total * 0.5) : total - Math.round(total * 0.5);
         var body = Math.max(0, n - 2);
         var intro = Math.round(total * 0.15);
         var conclusion = Math.round(total * 0.15);
@@ -431,9 +444,20 @@
         return each;
       }
 
+      function updateBudgets() {
+        var total = Math.max(100, Number(fWords._input.value) || 800);
+        var n = rows.length;
+        rows.forEach(function (r, i) {
+          if (r.budgetEl) r.budgetEl.textContent = '\u2248 ' + budgetFor(i, n, total) + ' ' + L('words', '字');
+        });
+      }
+
       function rebuild() {
-        var total = Number(fWords._input.value) || 800;
-        var n = Math.max(2, Math.min(8, Number(fParas._input.value) || 4));
+        var prev = rows.map(function (r) {
+          return { claim: r.claim.value, ev: r.ev.value, link: r.link.value };
+        });
+        var total = Math.max(100, Number(fWords._input.value) || 800);
+        var n = Math.max(2, Math.min(8, Math.round(Number(fParas._input.value)) || 4));
         blocks.innerHTML = '';
         rows = [];
         for (var i = 0; i < n; i++) {
@@ -442,33 +466,38 @@
           var kind = i === 0 ? L('Introduction', '开头') : (i === n - 1 ? L('Conclusion', '结尾') : L('Body', '主体') + ' ' + i);
           head.appendChild(el('span', 'eblock__no', String(i + 1)));
           head.appendChild(el('span', 'eblock__kind', kind));
-          head.appendChild(el('span', 'eblock__budget', '\u2248 ' + budgetFor(i, n, total) + ' ' + L('words', '字')));
+          var budgetEl = el('span', 'eblock__budget', '\u2248 ' + budgetFor(i, n, total) + ' ' + L('words', '字'));
+          head.appendChild(budgetEl);
           block.appendChild(head);
 
+          var savedRow = prev[i] || {};
           var claim = el('textarea', 'input eblock__claim');
           claim.rows = 2;
           claim.placeholder = L('Claim — what this paragraph proves', '分论点——这一段要证明什么');
+          claim.value = savedRow.claim || '';
           block.appendChild(claim);
 
           var ev = el('textarea', 'input eblock__ev');
           ev.rows = 2;
           ev.placeholder = L('Evidence — quote, figure, event', '论据——引文、数据、事件');
+          ev.value = savedRow.ev || '';
           block.appendChild(ev);
 
           var link = el('textarea', 'input eblock__link');
           link.rows = 1;
           link.placeholder = L('Link back to the thesis', '回扣中心论点');
+          link.value = savedRow.link || '';
           block.appendChild(link);
 
           blocks.appendChild(block);
-          rows.push({ claim: claim, ev: ev, link: link });
+          rows.push({ claim: claim, ev: ev, link: link, budgetEl: budgetEl });
         }
         budget.className = 'banner banner--ok';
         budget.textContent = L('Every paragraph has a budget. Write to the number, not to the page.',
           '每一段都有字数预算。按数字写，不要凭感觉写。');
       }
 
-      fWords._input.addEventListener('input', rebuild);
+      fWords._input.addEventListener('input', updateBudgets);
       fParas._input.addEventListener('change', rebuild);
       rebuild();
 

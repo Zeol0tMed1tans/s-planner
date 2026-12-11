@@ -45,7 +45,7 @@
       { id: 'sd', label: 'S\u21D4D', cls: 'ckey--fn', action: 'sd' }
     ],
     [
-      { label: 'x\u00B2', shift: 'x\u00B3', ins: '\u00B2', shiftIns: '\u00B3' },
+      { label: 'x\u00B2', shift: 'x\u00B3', alpha: 'x', ins: '\u00B2', shiftIns: '\u00B3', alphaIns: 'x' },
       { label: 'x\u02B8', shift: '\u02B8\u221Ax', ins: '^', shiftIns: '^(1/' },
       { label: '\u221A', shift: '\u221B', ins: '\u221A', shiftIns: '\u221B' },
       { label: 'log', shift: '10\u02E3', ins: 'log(', shiftIns: '10^(' },
@@ -116,6 +116,7 @@
     desc: { en: 'fx-999 class: Σ, ∫, fractions, memory', zh: 'fx-999 级：求和、积分、分数、存储器' },
     render: function () {
       var st = CALC_STATE;
+      st.mode = 'normal';
       var frag = document.createDocumentFragment();
       var wrap = el('div', 'calcwrap');
 
@@ -207,11 +208,14 @@
             b.type = 'button';
             var primary = (st.shift && k.shift) ? k.shift : (st.alpha && k.alpha) ? k.alpha : k.label;
             b.appendChild(document.createTextNode(primary));
-            if (k.shift && !st.shift) {
+            if (k.shift && !st.shift && !st.alpha) {
               var sm = el('small', '', k.shift);
               b.appendChild(sm);
+            } else if (k.alpha && !st.shift && !st.alpha) {
+              var am = el('small', '', k.alpha);
+              b.appendChild(am);
             }
-            if (st.shift && k.shift) b.classList.add('is-armed');
+            if ((st.shift && k.shift) || (st.alpha && k.alpha)) b.classList.add('is-armed');
             b.addEventListener('click', function () { press(k); });
             keys.appendChild(b);
           });
@@ -302,7 +306,8 @@
         }
         if (k.action === 'rcl') { st.expr += 'M'; preview(); render(); return; }
 
-        var ins = shifted && k.shiftIns ? k.shiftIns : k.ins;
+        var alphaOn = st.alpha;
+        var ins = shifted && k.shiftIns ? k.shiftIns : (alphaOn && k.alphaIns ? k.alphaIns : k.ins);
         if (ins) st.expr += ins;
         st.shift = false;
         st.alpha = false;
@@ -382,19 +387,28 @@
       }
 
       /* keyboard support on desktop */
+      if (global.__calcKeyHandler) {
+        document.removeEventListener('keydown', global.__calcKeyHandler);
+        global.__calcKeyHandler = null;
+      }
       function onKey(e) {
-        if (!document.body.contains(calc)) { document.removeEventListener('keydown', onKey); return; }
+        if (!document.body.contains(calc)) {
+          document.removeEventListener('keydown', onKey);
+          if (global.__calcKeyHandler === onKey) global.__calcKeyHandler = null;
+          return;
+        }
         if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
         if (e.key === 'Enter') { e.preventDefault(); evaluate(); return; }
         if (e.key === 'Backspace') { e.preventDefault(); st.expr = st.expr.slice(0, -1); preview(); render(); return; }
         if (e.key === 'Escape') { st.expr = ''; preview(); render(); return; }
-        if (/^[0-9+\-*/().,%^!]$/.test(e.key)) {
+        if (/^[0-9+\-*/().,%^!xX]$/.test(e.key)) {
           e.preventDefault();
           st.expr += e.key === '×' ? '*' : e.key === '÷' ? '/' : e.key;
           preview();
           render();
         }
       }
+      global.__calcKeyHandler = onKey;
       document.addEventListener('keydown', onKey);
 
       preview();
@@ -465,35 +479,43 @@
         inputs.appendChild(sizeSeg);
         ensureMatrix();
         for (var i = 0; i < st.size; i++) {
-          var r = el('div', 'hstack');
+          var r = el('div', 'hstack simul-row');
           for (var j = 0; j < st.size; j++) {
             (function (ii, jj) {
+              var term = el('span', 'simul-term');
               var inp = document.createElement('input');
               inp.type = 'number';
               inp.className = 'input';
               inp.step = 'any';
               inp.value = st.A[ii][jj];
-              inp.style.maxWidth = '78px';
-              inp.addEventListener('input', function () { st.A[ii][jj] = Number(inp.value); solve(); });
-              r.appendChild(inp);
-              var xl = el('span', '', 'x' + (jj + 1) + (jj < st.size - 1 ? ' +' : ''));
-              xl.style.color = 'var(--text-faint)';
-              r.appendChild(xl);
+              inp.addEventListener('input', function () {
+                var nv = Number(inp.value);
+                st.A[ii][jj] = inp.value === '' || !isFinite(nv) ? 0 : nv;
+                solve();
+              });
+              term.appendChild(inp);
+              var xl = el('span', 'simul-var', 'x' + (jj + 1) + (jj < st.size - 1 ? ' +' : ''));
+              term.appendChild(xl);
+              r.appendChild(term);
             })(i, j);
           }
-          var eq = el('span', '', '=');
-          eq.style.color = 'var(--text-faint)';
-          r.appendChild(eq);
+          var rhs = el('span', 'simul-term simul-rhs');
+          var eq = el('span', 'simul-var', '=');
+          rhs.appendChild(eq);
           (function (ii) {
             var inp = document.createElement('input');
             inp.type = 'number';
             inp.className = 'input';
             inp.step = 'any';
             inp.value = st.B[ii];
-            inp.style.maxWidth = '78px';
-            inp.addEventListener('input', function () { st.B[ii] = Number(inp.value); solve(); });
-            r.appendChild(inp);
+            inp.addEventListener('input', function () {
+              var nv = Number(inp.value);
+              st.B[ii] = inp.value === '' || !isFinite(nv) ? 0 : nv;
+              solve();
+            });
+            rhs.appendChild(inp);
           })(i);
+          r.appendChild(rhs);
           inputs.appendChild(r);
         }
       }
@@ -529,6 +551,8 @@
             row(T('calc_x2'), strs[1]);
           } else if (res.type === 'linear') {
             row('x', SC.format(res.roots[0], { dp: 6 }));
+          } else if (res.type === 'double') {
+            row(T('calc_x1'), SC.format(res.roots[0], { dp: 6 }) + (ZH() ? ' (重根)' : ' (double)'));
           } else {
             row(T('calc_x1'), SC.format(res.roots[0], { dp: 6 }));
             row(T('calc_x2'), SC.format(res.roots[1], { dp: 6 }));
@@ -597,10 +621,15 @@
 
       function run() {
         st.expr = fExpr._input.value;
-        st.start = Number(fStart._input.value);
-        st.end = Number(fEnd._input.value);
-        st.step = Number(fStep._input.value) || 1;
+        var s0 = fStart._input.value.trim(), s1 = fEnd._input.value.trim(), s2 = fStep._input.value.trim();
+        st.start = s0 === '' ? 0 : Number(s0);
+        st.end = s1 === '' ? 0 : Number(s1);
+        st.step = s2 === '' ? 1 : Number(s2);
         out.innerHTML = '';
+        if (!isFinite(st.start) || !isFinite(st.end) || !isFinite(st.step) || st.step === 0) {
+          out.appendChild(global.UI.empty(T('empty')));
+          return;
+        }
         var table = el('table', 'tt');
         table.style.minWidth = '0';
         var thead = el('thead');
@@ -611,11 +640,12 @@
         table.appendChild(thead);
         var tbody = el('tbody');
         var count = 0;
-        if (st.step === 0) st.step = 1;
-        var n = Math.floor((st.end - st.start) / st.step) + 1;
+        var span = (st.end - st.start) / st.step;
+        var n = span >= -1e-9 ? Math.floor(span + 1e-9) + 1 : 0;
         if (n > 200) n = 200;
         for (var i = 0; i < n; i++) {
           var x = st.start + i * st.step;
+          if (Math.abs(x) < 1e-12 * Math.max(1, Math.abs(st.step))) x = 0;
           var r = SC.tryEvaluate(st.expr, { x: x, X: x });
           var tr = el('tr');
           var td1 = el('td');
@@ -670,19 +700,21 @@
         var f = global.UI.field({ label: r[0], value: SC.toBase(value, r[1]) });
         f._input.style.fontFamily = 'var(--mono)';
         f._input.addEventListener('input', function () {
+          var raw = String(f._input.value || '').trim();
+          if (!raw) {
+            rows.forEach(function (r2) { if (r2[1] !== r[1]) inputs[r2[1]].value = ''; });
+            bitRow.textContent = '—';
+            return;
+          }
           try {
-            var v = SC.parseBase(f._input.value, r[1]);
+            var v = SC.parseBase(raw, r[1]);
             value = v;
             rows.forEach(function (r2) {
-              inputs[r2[1]].removeAttribute('aria-invalid');
               if (r2[1] !== r[1]) inputs[r2[1]].value = SC.toBase(v, r2[1]);
             });
             bitRow.textContent = bits(v);
           } catch (e) {
-            f._input.setAttribute('aria-invalid', String(f._input.value !== ''));
-            rows.forEach(function (other) { if (other[1] !== r[1]) inputs[other[1]].value = ''; });
-            bitRow.textContent = f._input.value ? T('calc_error') : '—';
-            value = null;
+            bitRow.textContent = T('calc_syntax');
           }
         });
         inputs[r[1]] = f._input;
@@ -719,20 +751,32 @@
               title: op[0],
               size: 'sm',
               body: (function () {
-                var f1 = global.UI.field({ label: 'a', type: 'number', value: value == null ? '' : value });
-                var f2 = global.UI.field({ label: 'b', type: 'number', value: 1 });
+                var fBase = global.UI.field({
+                  label: ZH() ? '输入进制' : 'Base', type: 'select', value: '10',
+                  options: [{ value: '10', label: 'DEC' }, { value: '16', label: 'HEX' }, { value: '2', label: 'BIN' }, { value: '8', label: 'OCT' }]
+                });
+                var f1 = global.UI.field({ label: 'a', value: String(value) });
+                var f2 = global.UI.field({ label: 'b', value: '1' });
                 var d = el('div', 'formgrid');
+                d.appendChild(fBase);
                 d.appendChild(global.UI.row([f1, f2]));
                 return d;
               })(),
               actions: [{ label: T('cancel') }, {
                 label: T('ok'), primary: true, onClick: function (body) {
-                  var a = Number(body.querySelectorAll('input')[0].value);
-                  var b2 = Number(body.querySelectorAll('input')[1].value);
-                  value = op[1](a, b2);
-                  rows.forEach(function (r) { inputs[r[1]].value = SC.toBase(value, r[1]); });
-                  bitRow.textContent = bits(value);
-                  return true;
+                  var base = Number(body.querySelector('select').value) || 10;
+                  var inps = body.querySelectorAll('input');
+                  try {
+                    var a = Math.trunc(SC.parseBase(inps[0].value, base));
+                    var b2 = Math.trunc(SC.parseBase(inps[1].value, base));
+                    value = op[1](a, b2);
+                    rows.forEach(function (r) { inputs[r[1]].value = SC.toBase(value, r[1]); });
+                    bitRow.textContent = bits(value);
+                    return true;
+                  } catch (e) {
+                    global.UI.toast(T('calc_syntax'), 'error');
+                    return false;
+                  }
                 }
               }]
             });
@@ -811,12 +855,13 @@
           try { res = SC.cx.div(A, B); }
           catch (e) { row(T('calc_error'), '\u2014'); return; }
         }
+        var unitSuffix = SC.angleMode === 'RAD' ? ' rad' : SC.angleMode === 'GRA' ? ' grad' : '\u00B0';
         row('z\u2081 ' + ({ add: '+', sub: '\u2212', mul: '\u00D7', div: '\u00F7' }[st.op]) + ' z\u2082', SC.cx.fmt(res));
         row('|z\u2081|', SC.format(SC.cx.abs(A), { dp: 6 }));
-        row('arg(z\u2081)', SC.format(SC.fromRad(SC.cx.arg(A)), { dp: 4 }) + '\u00B0');
+        row('arg(z\u2081)', SC.format(SC.fromRad(SC.cx.arg(A)), { dp: 4 }) + unitSuffix);
         row('|z\u2082|', SC.format(SC.cx.abs(B), { dp: 6 }));
-        row('arg(z\u2082)', SC.format(SC.fromRad(SC.cx.arg(B)), { dp: 4 }) + '\u00B0');
-        row('\u222B conj(z\u2081)', SC.cx.fmt({ re: A.re, im: -A.im }));
+        row('arg(z\u2082)', SC.format(SC.fromRad(SC.cx.arg(B)), { dp: 4 }) + unitSuffix);
+        row('conj(z\u2081)', SC.cx.fmt({ re: A.re, im: -A.im }));
       }
       run();
 
@@ -873,7 +918,7 @@
 
       function parse(s) {
         return String(s).split(/[,\s;]+/).filter(function (t) { return t.trim() !== ''; })
-          .map(Number);
+          .map(Number).filter(function (v) { return !isNaN(v) && isFinite(v); });
       }
 
       function row(k, v) {
@@ -888,12 +933,14 @@
         st.y = fY._input.value;
         out.innerHTML = '';
         var xs = parse(st.x), ys = parse(st.y);
-        if (!xs.every(Number.isFinite) || (st.twoVar && (!ys.every(Number.isFinite) || xs.length !== ys.length))) {
-          out.textContent = global.I18N.getLang() === 'zh' ? '请输入有效数字，回归分析的两列须逐项配对。'
-            : 'Use finite numbers and enter one y value for each x in regression.';
-          return;
+        if (st.twoVar && ys.length !== xs.length) {
+          var warn = el('div', 'banner banner--warn');
+          warn.textContent = ZH()
+            ? '2 变量回归需要 x（' + xs.length + ' 个）和 y（' + ys.length + ' 个）数量相同。'
+            : '2-variable regression needs the same number of x (' + xs.length + ') and y (' + ys.length + ') values.';
+          out.appendChild(warn);
         }
-        var r = SC.stat(xs, st.twoVar ? ys : null);
+        var r = SC.stat(xs, st.twoVar && ys.length === xs.length ? ys : null);
         if (!r) { out.appendChild(global.UI.empty(T('empty'))); return; }
         row('n', r.n);
         if (r.meanY !== undefined) {
@@ -901,14 +948,14 @@
           row('y\u0304', SC.format(r.meanY, { dp: 6 }));
           row('\u03C3x', SC.format(r.sdX, { dp: 6 }));
           row('\u03C3y', SC.format(r.sdY, { dp: 6 }));
-          row('r', Number.isFinite(r.r) ? SC.format(r.r, { dp: 6 }) : '—');
-          row('y = ax + b', Number.isFinite(r.b) ? 'a=' + SC.format(r.b, { dp: 6 }) + ', b=' + SC.format(r.a, { dp: 6 }) : '—');
+          row('r', r.r === null ? '\u2014' : SC.format(r.r, { dp: 6 }));
+          row('y = ax + b', r.b === null ? '\u2014' : ('a=' + SC.format(r.b, { dp: 6 }) + ', b=' + SC.format(r.a, { dp: 6 })));
         } else {
           row('\u03A3x', SC.format(r.sum, { dp: 6 }));
           row('\u03A3x\u00B2', SC.format(r.sumSq, { dp: 6 }));
           row('x\u0304', SC.format(r.mean, { dp: 6 }));
           row('\u03C3x', SC.format(r.sd, { dp: 6 }));
-          row('sx', r.n > 1 ? SC.format(r.sampleSd, { dp: 6 }) : '—');
+          row('sx', SC.format(r.sampleSd, { dp: 6 }));
           row('min', SC.format(r.min));
           row('Q\u2081', SC.format(r.q1, { dp: 4 }));
           row('median', SC.format(r.median, { dp: 4 }));
@@ -941,7 +988,7 @@
     time: { name: { en: 'Time', zh: '时间' }, base: 's', units: { s: 1, min: 60, h: 3600, day: 86400, week: 604800 } },
     energy: { name: { en: 'Energy', zh: '能量' }, base: 'J', units: { J: 1, kJ: 1000, cal: 4.184, kcal: 4184, Wh: 3600, kWh: 3.6e6, eV: 1.602176634e-19 } },
     pressure: { name: { en: 'Pressure', zh: '压强' }, base: 'Pa', units: { Pa: 1, kPa: 1000, bar: 100000, atm: 101325, psi: 6894.757293168, mmHg: 133.322387415 } },
-    data: { name: { en: 'Data', zh: '数据' }, base: 'B', units: { B: 1, KB: 1000, MB: 1e6, GB: 1e9, TB: 1e12, KiB: 1024, MiB: 1048576, GiB: 1073741824, TiB: 1099511627776, bit: 0.125 } },
+    data: { name: { en: 'Data', zh: '数据' }, base: 'B', units: { B: 1, KB: 1024, MB: 1048576, GB: 1073741824, TB: 1099511627776, bit: 0.125 } },
     angle: { name: { en: 'Angle', zh: '角度' }, base: 'deg', units: { deg: 1, rad: 57.29577951308232, grad: 0.9, turn: 360 } }
   };
 
@@ -1073,7 +1120,7 @@
           r.appendChild(el('b', '', v));
           o1.appendChild(r);
         }
-        if (a) row('Change', SC.format((b2 - a) / Math.abs(a) * 100, { dp: 4 }) + '%');
+        row('Change', a ? SC.format((b2 - a) / Math.abs(a) * 100, { dp: 4 }) + '%' : '\u2014');
         row('b is % of a', a ? SC.format(b2 / a * 100, { dp: 4 }) + '%' : '\u2014');
         row('a + p%', SC.format(a * (1 + p / 100), { dp: 6 }));
         row('a \u2212 p%', SC.format(a * (1 - p / 100), { dp: 6 }));

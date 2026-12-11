@@ -13,14 +13,55 @@
   /* ---------- dates (all keys are local-time YYYY-MM-DD) ---------- */
   U.pad = function (n) { return n < 10 ? '0' + n : '' + n; };
 
+  U.isValidDateKey = function (key) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || '').trim());
+    if (!m) return false;
+    var y = +m[1], mo = +m[2], day = +m[3];
+    if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || day < 1 || day > 31) return false;
+    var d = new Date(0);
+    d.setFullYear(y, mo - 1, day);
+    d.setHours(0, 0, 0, 0);
+    return d.getFullYear() === y && d.getMonth() === mo - 1 && d.getDate() === day;
+  };
+
   U.toKey = function (d) {
-    if (typeof d === 'string') return d.slice(0, 10);
+    if (typeof d === 'string') {
+      var s = d.trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      if (s.indexOf('T') > 0) {
+        var parsed = new Date(s);
+        if (!isNaN(parsed.getTime())) d = parsed;
+        else return s.slice(0, 10);
+      } else {
+        return s.slice(0, 10);
+      }
+    }
+    if (!(d instanceof Date) || isNaN(d.getTime())) d = new Date();
     return d.getFullYear() + '-' + U.pad(d.getMonth() + 1) + '-' + U.pad(d.getDate());
   };
 
   U.fromKey = function (key) {
-    var p = String(key).split('-');
-    return new Date(+p[0], +p[1] - 1, +p[2]);
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || '').trim());
+    if (!m) {
+      var now = new Date();
+      now.setHours(0, 0, 0, 0);
+      return now;
+    }
+    var y = +m[1], mo = +m[2], day = +m[3];
+    if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || day < 1 || day > 31) {
+      var fallback = new Date();
+      fallback.setHours(0, 0, 0, 0);
+      return fallback;
+    }
+    var d = new Date(0);
+    d.setFullYear(y, mo - 1, day);
+    d.setHours(0, 0, 0, 0);
+    if (isNaN(d.getTime()) || d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== day) {
+      var today = new Date();
+      today.setHours(0, 0, 0, 0);
+      return today;
+    }
+    return d;
   };
 
   U.today = function () { return U.toKey(new Date()); };
@@ -32,7 +73,8 @@
   };
 
   U.diffDays = function (a, b) {
-    // whole days from a -> b
+    // whole days from a -> b; invalid keys return NaN instead of matching today
+    if (!U.isValidDateKey(a) || !U.isValidDateKey(b)) return NaN;
     var da = U.fromKey(a), db = U.fromKey(b);
     return Math.round((db - da) / 86400000);
   };

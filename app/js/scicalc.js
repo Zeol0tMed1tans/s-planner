@@ -471,6 +471,7 @@
       var body = argNodes[0];
       var start = evalNode(argNodes[1], vars);
       var end = evalNode(argNodes[2], vars);
+      if (!isFinite(start) || !isFinite(end)) throw new Error('Math ERROR');
       if (end - start > 200000) throw new Error('Range ERROR');
       var acc = name === 'sum' ? 0 : 1;
       var scope = Object.assign({}, vars);
@@ -546,7 +547,13 @@
       case 'mod': need(2); return a[0] % a[1];
       case 'max': return Math.max.apply(null, a);
       case 'min': return Math.min.apply(null, a);
-      case 'ranint': need(2); return Math.floor(a[0] + Math.random() * (a[1] - a[0] + 1));
+      case 'ranint': {
+        need(2);
+        var rLo = Math.min(a[0], a[1]), rHi = Math.max(a[0], a[1]);
+        var ia = Math.ceil(rLo), ib = Math.floor(rHi);
+        if (!isFinite(ia) || !isFinite(ib) || ib < ia) throw new Error('Math ERROR');
+        return Math.floor(ia + Math.random() * (ib - ia + 1));
+      }
       case 'dms': {
         // dms(degrees, minutes, seconds) -> decimal degrees (Casio °'" entry)
         need(1);
@@ -555,14 +562,17 @@
         var dec = Math.abs(dd) + Math.abs(mm) / 60 + Math.abs(ss) / 3600;
         return neg ? -dec : dec;
       }
-      case 'deg': need(1); return fromRad(a[0]);
-      case 'rad': need(1); return toRad(a[0]);
+      case 'deg': need(1); return a[0] * 180 / Math.PI;
+      case 'rad': need(1); return a[0] * Math.PI / 180;
+      case 'neg': need(1); return -a[0];
+      case 'not': need(1); return ~Math.trunc(a[0]);
       case 'arg': {
         need(1);
         // arg(re, im): angle of re + im·i
         return fromRad(Math.atan2(a.length > 1 ? a[1] : 0, a[0]));
       }
-      case 'conj': case 're': case 'im': return a[0];
+      case 'conj': case 're': return a[0];
+      case 'im': return 0;
     }
     throw new Error('Syntax ERROR');
   }
@@ -659,28 +669,35 @@
     opts = opts || {};
     if (x === null || x === undefined || isNaN(x)) return 'Math ERROR';
     if (!isFinite(x)) return x > 0 ? '\u221E' : '-\u221E';
+    if (x === 0) x = 0;
     var a = Math.abs(x);
     function sci(v) {
       var s = v.toExponential(9).replace(/\.?0+e/, 'e');
       return s.replace('e+', '\u00D710^').replace('e-', '\u00D710^-');
     }
     if (a !== 0 && (a >= 1e10 || a < 1e-9)) return sci(x);
+    if (opts.dp !== undefined && opts.dp !== null && opts.dp !== '') {
+      var dp = Math.max(0, Math.min(9, Number(opts.dp)));
+      if (a !== 0 && a < Math.pow(10, -Math.min(6, dp)) * 0.5) return sci(x);
+      var fx = x.toFixed(dp);
+      return fx === ('-' + (0).toFixed(dp)) ? (0).toFixed(dp) : fx;
+    }
     var r = Math.round(x * 1e9) / 1e9;
+    if (r === 0) r = 0;
     var str = String(r);
     if (str.indexOf('e') >= 0) str = sci(x);
-    if (opts.dp !== undefined && opts.dp !== null && opts.dp !== '') {
-      str = x.toFixed(Math.max(0, Math.min(9, opts.dp)));
-    }
     return str;
   };
 
   /* ------------------------------------------------------------------ */
   /* Equation solvers                                                    */
   /* ------------------------------------------------------------------ */
+  function nz(v) { return v === 0 ? 0 : v; }
+
   SC.solveQuadratic = function (a, b, c) {
     if (isZero(a)) {
       if (isZero(b)) return { type: 'none', roots: [], disc: null };
-      return { type: 'linear', roots: [-c / b], disc: null };
+      return { type: 'linear', roots: [nz(-c / b)], disc: null };
     }
     var d = b * b - 4 * a * c;
     // double root when d is within rounding noise of b² and 4ac (relative, not absolute)
@@ -689,11 +706,11 @@
       var s = Math.sqrt(d);
       // numerically stable form: no cancellation between -b and √d
       var qq = -(b + (b < 0 ? -s : s)) / 2;
-      var r1 = qq / a, r2 = c / qq;
-      return { type: 'two', roots: [Math.max(r1, r2), Math.min(r1, r2)], disc: d, vertex: { x: -b / (2 * a), y: c - b * b / (4 * a) } };
+      var r1 = nz(qq / a), r2 = nz(c / qq);
+      return { type: 'two', roots: [Math.max(r1, r2), Math.min(r1, r2)], disc: d, vertex: { x: nz(-b / (2 * a)), y: nz(c - b * b / (4 * a)) } };
     }
-    if (Math.abs(d) <= dTol) return { type: 'double', roots: [-b / (2 * a)], disc: 0, vertex: { x: -b / (2 * a), y: 0 } };
-    var re = -b / (2 * a), im = Math.sqrt(-d) / (2 * a);
+    if (Math.abs(d) <= dTol) return { type: 'double', roots: [nz(-b / (2 * a))], disc: 0, vertex: { x: nz(-b / (2 * a)), y: 0 } };
+    var re = nz(-b / (2 * a)), im = Math.abs(Math.sqrt(-d) / (2 * a));
     return { type: 'complex', roots: [], complex: [{ re: re, im: im }, { re: re, im: -im }], disc: d };
   };
 
@@ -743,7 +760,11 @@
         polish(m * Math.cos((phi + 2 * Math.PI) / 3) - b / 3),
         polish(m * Math.cos((phi + 4 * Math.PI) / 3) - b / 3)];
     }
-    return { roots: roots.sort(function (x, y) { return y - x; }), complex: complex, type: complex.length ? 'mixed' : 'real' };
+    return {
+      roots: roots.map(nz).sort(function (x, y) { return y - x; }),
+      complex: complex.map(function (c2) { return { re: nz(c2.re), im: c2.im }; }),
+      type: complex.length ? 'mixed' : 'real'
+    };
   };
 
   /* Gaussian elimination with partial pivoting. */
@@ -793,7 +814,7 @@
     if (!clean.length) throw new Error('Syntax ERROR');
     for (var i = 0; i < clean.length; i++) if (digits.indexOf(clean[i]) < 0) throw new Error('Syntax ERROR');
     var v = parseInt(clean, base);
-    if (!Number.isSafeInteger(v)) throw new Error('Math ERROR');
+    if (isNaN(v)) throw new Error('Syntax ERROR');
     return neg ? -v : v;
   };
 
@@ -839,8 +860,10 @@
         sxx += (xs[i] - mx) * (xs[i] - mx);
         syy += (ys[i] - my) * (ys[i] - my);
       }
-      var r = sxy / Math.sqrt(sxx * syy);
-      var b = sxy / sxx, a = my - b * mx;
+      var denom = Math.sqrt(sxx * syy);
+      var r = denom > 0 ? sxy / denom : null;
+      var b = sxx > 0 ? sxy / sxx : null;
+      var a = b !== null ? my - b * mx : null;
       return { n: n, meanX: mx, meanY: my, sdX: Math.sqrt(sxx / n), sdY: Math.sqrt(syy / n), r: r, a: a, b: b };
     }
     var s2 = 0, s3 = 0, s4 = 0;

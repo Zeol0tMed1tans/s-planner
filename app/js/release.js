@@ -5,11 +5,39 @@
  */
 (function (global) {
   'use strict';
-  global.APP_VERSION = "V9.1.0";
+  global.APP_VERSION = "V9.2.0";
   global.APP_CHANNEL = 'release';
   global.RELEASES = [
     {
-      "build": "2026-12-11.128",
+      "build": "2026-12-11.127",
+      "version": "V9.2.0",
+      "date": "2026-12-11",
+      "channel": "release",
+      "title": {
+        "en": "V9.2.0: Instant mobile Galaxy Notes, sleek mobile drawer, fixed Blur pill & Today auto-heal",
+        "zh": "V9.2.0：手机端秒开星系笔记、精简侧边抽屉、修复模糊栏溢出与自动回到今天"
+      },
+      "notes": {
+        "en": [
+          "Mobile Galaxy Notes now loads directly on the same origin with a single lightweight procedural 3D spiral galaxy engine — skipping the 1.4 MB desktop field download and opaque srcdoc sandboxing so Notes opens almost instantly on phones.",
+          "Fixed the Galaxy quick-action bar on phones so the Blur/Glow toggle pill never overflows or clips off the right edge.",
+          "Redesigned the mobile drawer into a clean utility sheet with a dimming scrim, close button, and swipe-to-close gesture — no longer duplicating the bottom navigation bar.",
+          "Added a Finished tab directly inside Homework / To-Do for one-tap access on mobile.",
+          "Removed the outdated V8.7 preview splash button and replaced the full-screen modal with a light update toast.",
+          "Hardened date parsing and background resume handling so mobile devices never drift or snap back to ancient dates, and restored the Today button in the mobile calendar toolbar along with swipe gestures and interactive Today summary pills."
+        ],
+        "zh": [
+          "手机端星系笔记改用同源直接加载与轻量级单上下文程序化螺旋星系引擎，跳过桌面 1.4 MB 星场下载与沙盒限制，在手机上实现秒开。",
+          "修复了手机端星系快捷栏右侧“模糊/星光”按钮溢出裁切的问题。",
+          "重构手机端侧边抽屉为带遮罩、关闭按钮与左滑手势的工具面板，不再重复显示底部导航栏已有标签。",
+          "在作业/待办顶部新增“已完成”标签页，手机端一键切换。",
+          "移除过时的 V8.7 预览页按钮，改用轻量的更新完成提示。",
+          "加固日期解析与后台恢复机制，彻底防止手机端日历意外跳回旧年份；恢复手机端“今天”按钮、支持左右滑动切月与可点击的今日摘要。"
+        ]
+      }
+    },
+    {
+      "build": "2026-12-11.125",
       "version": "V9.1.0",
       "date": "2026-12-11",
       "channel": "release",

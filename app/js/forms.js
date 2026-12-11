@@ -118,6 +118,17 @@
     container.appendChild(input);
     render();
     container._getValues = function () { commit(); return values.slice(); };
+    container._peekValues = function () {
+      var list = values.slice();
+      var pending = input.value.trim();
+      if (pending) {
+        pending.split(',').forEach(function (part) {
+          var v = part.trim();
+          if (v && list.indexOf(v) < 0) list.push(v);
+        });
+      }
+      return list;
+    };
     container._input = input;
     return container;
   };
@@ -244,6 +255,211 @@
       });
     });
     return hits.length === 1 ? hits[0].id : '';
+  };
+
+  /* Canonical priority mapper across Homework ('ui','i','u','normal','low')
+     and To-Do ('high','normal','low') schemas so adapters never mismatch. */
+  Forms.normalizePriority = function (p, targetKind) {
+    var key = String(p || '').toLowerCase();
+    if (targetKind === 'homework') {
+      if (key === 'ui' || key === 'high' || key === 'urgent') return 'ui';
+      if (key === 'i') return 'i';
+      if (key === 'u') return 'u';
+      if (key === 'low') return 'low';
+      return 'normal';
+    }
+    if (key === 'ui' || key === 'i' || key === 'u' || key === 'high' || key === 'urgent') return 'high';
+    if (key === 'low') return 'low';
+    return 'normal';
+  };
+
+  /* 1-Line Smart Quick-Add parser: extracts subject, due date, duration,
+     priority and category from natural shorthand like "Phy ws3 tmw 40m !! #hw". */
+  Forms.parseQuickLine = function (rawText) {
+    var raw = String(rawText || '').trim();
+    var rest = raw;
+    var zh = global.I18N && global.I18N.getLang && global.I18N.getLang() === 'zh';
+    var badges = [];
+    var subjectId = '';
+    var dueDate = '';
+    var estMinutes = 0;
+    var priority = '';
+    var hwPriority = '';
+    var category = '';
+
+    var strip = function (re) {
+      var matched = null;
+      rest = rest.replace(re, function () {
+        if (!matched) matched = Array.prototype.slice.call(arguments);
+        return ' ';
+      });
+      return matched;
+    };
+
+    // 1. Category tags mapped strictly to Forms.CATS ('homework', 'test', 'project', 'exam')
+    var catMap = {
+      exam: 'exam', test: 'test', quiz: 'test', project: 'project',
+      proj: 'project', hw: 'homework', homework: 'homework',
+      reading: 'homework', read: 'homework', lab: 'homework', worksheet: 'homework',
+      '考试': 'exam', '大考': 'exam', '测验': 'test', '小测': 'test',
+      '项目': 'project', '作业': 'homework', '阅读': 'homework'
+    };
+    var catMatch = strip(/(?:^|\s)#(exam|test|quiz|project|proj|hw|homework|reading|read|lab|worksheet|考试|大考|测验|小测|项目|作业|阅读)(?=\s|$)/i);
+    if (catMatch) {
+      category = catMap[catMatch[1].toLowerCase()] || 'homework';
+      badges.push({ kind: 'category', value: category, label: Forms.catLabel(category) });
+    }
+
+    // 2. Priority markers (!!, !high, !urgent, !low) -> To-Do ('high'/'low') & Homework ('ui'/'low')
+    var prioMatch = strip(/(?:^|\s)(!!|!high|!urgent|!重要|!紧急|!low)(?=\s|$)/i);
+    if (prioMatch) {
+      var pm = prioMatch[1].toLowerCase();
+      var rawP = pm === '!low' ? 'low' : 'high';
+      priority = Forms.normalizePriority(rawP, 'todo');
+      hwPriority = Forms.normalizePriority(rawP, 'homework');
+      badges.push({
+        kind: 'priority',
+        value: priority,
+        label: priority === 'high' ? (zh ? '高优先级' : 'High priority') : (zh ? '低优先级' : 'Low priority')
+      });
+    }
+
+    // 3. Duration (40m, 45min, 1.5h, 2hr, or space-less Chinese 40分钟 / 1.5小时)
+    var durNum = 0, durIsHour = false;
+    rest = rest.replace(/(^|\s|[^\x00-\x7f])(\d+(?:\.\d+)?)\s*(小时|分钟|分)(?=\s|$|[^\x00-\x7f])/, function (full, pre, n, unit) {
+      if (!durNum) {
+        durNum = parseFloat(n);
+        durIsHour = unit === '小时';
+        return pre + ' ';
+      }
+      return full;
+    });
+    if (!durNum) {
+      rest = rest.replace(/(^|\s|[^\x00-\x7f])(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)(?=\s|$|[^\x00-\x7f])/i, function (full, pre, n, unit) {
+        if (!durNum) {
+          durNum = parseFloat(n);
+          durIsHour = /^h/i.test(unit);
+          return pre + ' ';
+        }
+        return full;
+      });
+    }
+    if (!isNaN(durNum) && durNum > 0) {
+      estMinutes = Math.max(5, Math.min(480, Math.round(durNum * (durIsHour ? 60 : 1))));
+      badges.push({
+        kind: 'estMinutes',
+        value: estMinutes,
+        label: estMinutes >= 60 && estMinutes % 60 === 0
+          ? (estMinutes / 60) + (zh ? ' 小时' : 'h')
+          : estMinutes + (zh ? ' 分钟' : 'm')
+      });
+    }
+
+    // 4. Due date (ISO YYYY-MM-DD, +Nd, today/tmw/tomorrow, space-less Chinese 今天/明天/后天, weekdays)
+    var baseDay = U.today();
+    var isoMatch = strip(/(?:^|\s)(\d{4}-\d{2}-\d{2})(?=\s|$)/);
+    if (isoMatch && U.isValidDateKey && U.isValidDateKey(isoMatch[1])) {
+      dueDate = isoMatch[1];
+    }
+    if (!dueDate) {
+      var plusMatch = strip(/(?:^|\s)\+(\d{1,3})d?(?=\s|$)/i);
+      if (plusMatch) dueDate = U.addDays(baseDay, Math.min(365, parseInt(plusMatch[1], 10)));
+    }
+    if (!dueDate) {
+      var zhRel = strip(/(今天|今日|今晚|明天|明日|后天)/);
+      if (zhRel) {
+        var zrk = zhRel[1];
+        var zOff = (zrk === '今天' || zrk === '今日' || zrk === '今晚') ? 0 : (zrk === '后天' ? 2 : 1);
+        dueDate = U.addDays(baseDay, zOff);
+      }
+    }
+    if (!dueDate) {
+      var relMatch = strip(/(?:^|\s)(today|tod|tonight|tmw|tmrw|tomorrow)(?=\s|$)/i);
+      if (relMatch) {
+        var rk = relMatch[1].toLowerCase();
+        var off = (rk === 'today' || rk === 'tod' || rk === 'tonight') ? 0 : 1;
+        dueDate = U.addDays(baseDay, off);
+      }
+    }
+    if (!dueDate) {
+      var wdMatch = strip(/(?:^|\s)(?:(next)\s+)?(mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday)(?=\s|$)/i);
+      if (wdMatch) {
+        var wdMap = {
+          mon: 0, monday: 0, tue: 1, tues: 1, tuesday: 1,
+          wed: 2, wednesday: 2, thu: 3, thur: 3, thurs: 3, thursday: 3,
+          fri: 4, friday: 4, sat: 5, saturday: 5, sun: 6, sunday: 6
+        };
+        var targetDow = wdMap[wdMatch[2].toLowerCase()];
+        var curDow = U.mondayIndex(baseDay);
+        var delta = (targetDow - curDow + 7) % 7;
+        if (delta === 0 || wdMatch[1]) delta += 7;
+        dueDate = U.addDays(baseDay, delta);
+      }
+    }
+    if (dueDate) {
+      var dDiff = U.diffDays(baseDay, dueDate);
+      var shortFmt = U.formatDateShort ? U.formatDateShort(dueDate, zh ? 'zh' : 'en') : dueDate;
+      var dueLabel = dDiff === 0 ? (zh ? '今天' : 'Today')
+        : dDiff === 1 ? (zh ? '明天' : 'Tomorrow')
+        : dDiff === 2 ? (zh ? '后天' : shortFmt)
+        : shortFmt;
+      badges.push({ kind: 'dueDate', value: dueDate, label: dueLabel });
+    }
+
+    // 5. Subject detection (try existing guessSubject first, then common subject aliases)
+    subjectId = Forms.guessSubject(raw);
+    if (!subjectId && global.Store && global.Store.activeSubjects) {
+      var aliasMap = {
+        phy: ['phy', 'phys', 'physics', '物理'],
+        chem: ['chem', 'chemistry', '化学'],
+        bio: ['bio', 'biology', '生物'],
+        math: ['math', 'maths', 'calc', 'calculus', 'alg', 'algebra', 'geom', 'geometry', '数学'],
+        eng: ['eng', 'english', 'lit', 'ela', '英语', '英文'],
+        hist: ['hist', 'history', 'apush', '历史'],
+        geo: ['geo', 'geog', 'geography', '地理'],
+        econ: ['econ', 'economics', '经济'],
+        cs: ['cs', 'comp', 'compsci', 'coding', '信息', '计算机'],
+        chi: ['chi', 'chinese', 'cn', '语文', '中文'],
+        art: ['art', 'studio', '美术', '艺术'],
+        mus: ['mus', 'music', '音乐']
+      };
+      var subjects = global.Store.activeSubjects();
+      var lowerRest = ' ' + rest.toLowerCase() + ' ';
+      var aliasKeys = Object.keys(aliasMap);
+      for (var i = 0; i < aliasKeys.length && !subjectId; i++) {
+        var terms = aliasMap[aliasKeys[i]];
+        var matchedText = terms.some(function (term) {
+          if (/[一-鿿]/.test(term)) return lowerRest.indexOf(term) >= 0;
+          return new RegExp('[^a-z0-9]' + term + '[^a-z0-9]').test(lowerRest);
+        });
+        if (!matchedText) continue;
+        var cand = subjects.filter(function (s) {
+          var hay = ((s.name || '') + ' ' + (s.nameZh || '') + ' ' + (s.code || '')).toLowerCase();
+          return terms.some(function (t) { return hay.indexOf(t) >= 0; });
+        });
+        if (cand.length === 1) subjectId = cand[0].id;
+      }
+    }
+    if (subjectId && global.Store && global.Store.subjectById) {
+      var subObj = global.Store.subjectById(subjectId);
+      if (subObj) {
+        var subLabel = global.Store.subjectName ? global.Store.subjectName(subjectId) : (subObj.name || '');
+        if (subLabel) badges.unshift({ kind: 'subject', value: subjectId, label: subLabel });
+      }
+    }
+
+    var cleaned = rest.replace(/\s+/g, ' ').trim();
+    return {
+      raw: raw,
+      title: cleaned || raw,
+      subjectId: subjectId,
+      dueDate: dueDate,
+      estMinutes: estMinutes,
+      category: category,
+      priority: priority,
+      hwPriority: hwPriority,
+      badges: badges
+    };
   };
 
   /* Unsaved form contents survive a closed dialog, a reload or a killed tab.
@@ -678,7 +894,9 @@
       Forms.saveDraft('homework', {
         title: v.title, desc: v.desc || '', subjectId: v.subjectId || '', category: catValue,
         dueDate: v.dueDate || '', dueTime: dueTime.value || '', priority: priValue,
-        estMinutes: Number(v.estMinutes) || 0, tags: tagInput._getValues(), labels: labInput._getValues(),
+        estMinutes: Number(v.estMinutes) || 0,
+        tags: tagInput._peekValues ? tagInput._peekValues() : tagInput._getValues(),
+        labels: labInput._peekValues ? labInput._peekValues() : labInput._getValues(),
         subtasks: subs
       });
     }
@@ -1303,22 +1521,6 @@
               global.UI.toast(G(T('subject_name') + ' — ' + T('required'), T('gn_subject_required')), 'error');
               return false;
             }
-            /* V8.1.26 — never create a second card for a name that already
-               exists. The duplicate repair handles history; this guard stops
-               a new duplicate at the moment it would be written. */
-            var nameKey = v.name.trim().toLowerCase();
-            var aliasKey = String(v.nameZh || '').trim();
-            var clash = global.Store.all('subjects').some(function (other) {
-              if (!other || (s && other.id === s.id)) return false;
-              if (String(other.name || '').trim().toLowerCase() === nameKey) return true;
-              if (aliasKey && String(other.nameZh || '').trim() === aliasKey) return true;
-              if (String(other.nameZh || '').trim().toLowerCase() === nameKey) return true;
-              return false;
-            });
-            if (clash) {
-              global.UI.toast(T('subject_duplicate'), 'error');
-              return false;
-            }
             /* Last line of defence. The picker warns as you drag, but a hex
                value typed by hand or a native wheel that ignores the rule must
                still not be able to store white or black. */
@@ -1790,6 +1992,7 @@
     if (!rec) return null;
     var existingLink = rec.promotedHomeworkId && global.Store.get('homework', rec.promotedHomeworkId);
     if (existingLink) return existingLink;
+    var snapshot = global.U.deepClone(rec);
     var today = global.U.today();
     var due = Forms.todoDay(rec.dueDate) || Forms.suggestDueDate(rec.subjectId || '', today);
     var hw = global.Store.add('homework', {
@@ -1809,9 +2012,17 @@
       status: 'todo',
       createdAt: new Date().toISOString()
     });
-    global.Store.patch('todos', rec.id, { done: true, completedAt: today, promotedHomeworkId: hw.id });
+    global.Store.remove('todos', rec.id);
     global.App.refresh();
-    global.UI.toast(T('todo_promoted'), 'ok');
+    global.UI.toast(T('todo_promoted'), 'ok', {
+      label: T('undo'), undo: true, onClick: function () {
+        if (hw && hw.id && global.Store.get('homework', hw.id)) global.Store.remove('homework', hw.id);
+        delete snapshot._del;
+        if (!global.Store.get('todos', snapshot.id)) global.Store.add('todos', snapshot);
+        global.App.refresh();
+        global.UI.toast(T('toast_restored'), 'ok');
+      }
+    });
     return hw;
   };
 

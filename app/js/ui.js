@@ -62,7 +62,8 @@
     }
     toastHost.appendChild(el);
     requestAnimationFrame(function () { el.classList.add('is-in'); });
-    var timer = action && action.reminder ? null : setTimeout(dismiss, action ? 6000 : 2600);
+    var dur = (action && typeof action.duration === 'number') ? action.duration : (action ? 6000 : 2600);
+    var timer = action && action.reminder ? null : setTimeout(dismiss, dur);
     function resumeTimer() { if (action && action.reminder) return; clearTimeout(timer); timer = setTimeout(dismiss, action ? 3000 : 1800); }
     el.addEventListener('pointerenter', function (event) { if (event.pointerType !== 'touch') clearTimeout(timer); });
     el.addEventListener('pointerleave', function () { if (!el.contains(document.activeElement)) resumeTimer(); });
@@ -820,9 +821,11 @@
       filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
       sun: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/>',
       moon: '<path d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 1010.5 10.5z"/>',
+      eye: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>',
       arrowLeft: '<path d="M15 5l-7 7 7 7"/>',
       arrowRight: '<path d="M9 5l7 7-7 7"/>',
       chevronDown: '<path d="M6 9l6 6 6-6"/>',
+      close: '<path d="M6 6l12 12M18 6L6 18"/>',
       logout: '<path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3"/><path d="M10 8l-4 4 4 4M6 12h9"/>',
       wifi: '<path d="M2.5 9a15 15 0 0119 0M6 12.5a10 10 0 0112 0M9.5 16a5 5 0 015 0"/><circle cx="12" cy="19.5" r=".8" fill="currentColor"/>',
       /* Devices on a pairing code, and the two things you do with the code. */

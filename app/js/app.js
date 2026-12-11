@@ -75,6 +75,10 @@
   var GN_ACCENT_HEX = { blue: '#3584e4', teal: '#2190a4', green: '#3a944a', yellow: '#c88800', orange: '#ed5b00',
     red: '#e62d42', pink: '#d56199', purple: '#9141ac', slate: '#6f8396' };
   function skinPref() {
+    try {
+      var qp = new URLSearchParams(global.location.search).get('skin');
+      if (qp === 'gnome' || qp === 'original') return qp;
+    } catch (e) {}
     try { return localStorage.getItem('sp.skin') === 'gnome' ? 'gnome' : 'original'; } catch (e) { return 'original'; }
   }
   function gnAccentPref() {
@@ -84,6 +88,11 @@
   }
   function applySkin() {
     var root = document.documentElement;
+    var syncAfterCss = function () {
+      try { syncSidebarDrawer(); } catch (e) {}
+      if (global.FolioHost && global.FolioHost.syncTheme) global.FolioHost.syncTheme();
+      if (global.FolioHost && global.FolioHost.syncRail) global.FolioHost.syncRail();
+    };
     if (skinPref() === 'gnome') {
       root.setAttribute('data-skin', 'gnome');
       var a = gnAccentPref();
@@ -93,13 +102,19 @@
         var l = document.createElement('link');
         l.id = 'gnome-css';
         l.rel = 'stylesheet';
-        l.href = 'css/gnome.min.css?v=' + (global.APP_BUILD || '');
+        var href = 'css/gnome.min.css?v=' + encodeURIComponent(global.APP_BUILD || '');
+        if (global.SYNC && global.SYNC.withRelayQuery) href = global.SYNC.withRelayQuery(href);
+        l.href = href;
+        l.onload = syncAfterCss;
         document.head.appendChild(l);
+      } else {
+        syncAfterCss();
       }
     } else {
       /* The stylesheet may stay: every rule in it is scoped to the attribute. */
       root.removeAttribute('data-skin');
       root.removeAttribute('data-gn-accent');
+      syncAfterCss();
     }
   }
   App.applySkin = applySkin;
@@ -140,15 +155,45 @@
      tap outside, or choosing a destination closes it. While closed it is
      inert so Tab does not walk through invisible links. */
   function sidebarOffCanvas() {
-    return !!(window.matchMedia && window.matchMedia('(max-width: 980px)').matches);
+    return !!(window.matchMedia && window.matchMedia('(max-width: 760px), (max-height: 499px)').matches);
   }
   function sidebarIsOpen() { return !!(els.sidebar && els.sidebar.classList.contains('is-open')); }
+  function ensureSidebarScrim() {
+    var scrim = document.getElementById('sidebar-scrim');
+    if (scrim || !els.app) return scrim;
+    scrim = document.createElement('div');
+    scrim.id = 'sidebar-scrim';
+    scrim.className = 'sidebar-scrim';
+    scrim.setAttribute('aria-hidden', 'true');
+    scrim.addEventListener('click', function () { closeSidebar(true); });
+    els.app.insertBefore(scrim, els.sidebar);
+    return scrim;
+  }
+  function attachSidebarSwipe(sb) {
+    if (!sb || sb._swipeBound) return;
+    sb._swipeBound = true;
+    var sx = 0, sy = 0, active = false;
+    sb.addEventListener('touchstart', function (e) {
+      if (!sidebarIsOpen() || !e.touches || e.touches.length !== 1) { active = false; return; }
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; active = true;
+    }, { passive: true });
+    sb.addEventListener('touchend', function (e) {
+      if (!active || !e.changedTouches || !e.changedTouches.length) return;
+      active = false;
+      var dx = e.changedTouches[0].clientX - sx;
+      var dy = e.changedTouches[0].clientY - sy;
+      if (dx < -48 && Math.abs(dx) > Math.abs(dy) * 1.25) closeSidebar(false);
+    }, { passive: true });
+  }
   function syncSidebarDrawer() {
     var sb = els.sidebar;
     if (!sb) return;
+    attachSidebarSwipe(sb);
+    var scrim = ensureSidebarScrim();
     var off = sidebarOffCanvas();
     if (!off && sb.classList.contains('is-open')) sb.classList.remove('is-open');
     var open = sb.classList.contains('is-open');
+    if (scrim) scrim.classList.toggle('is-open', !!(off && open));
     if (off && !open) { sb.setAttribute('inert', ''); sb.setAttribute('aria-hidden', 'true'); }
     else { sb.removeAttribute('inert'); sb.removeAttribute('aria-hidden'); }
     var btn = document.getElementById('sidebar-toggle');
@@ -214,9 +259,37 @@
     /* A sync pull or another tab's write ('remote') must not rebuild the page
        under an open form: the view would jump and the element focus returns
        to on close would be replaced. Apply it once the last dialog closes. */
+    var VIEW_COLS = {
+      calendar: { homework: 1, todos: 1, events: 1, timetable: 1, periods: 1, subjects: 1, settings: 1 },
+      folio: { folio_note: 1, folio_subject: 1, folio_review: 1, subjects: 1, settings: 1 },
+      timetable: { timetable: 1, periods: 1, subjects: 1, settings: 1 },
+      homework: { homework: 1, todos: 1, subjects: 1, timetable: 1, settings: 1 },
+      finished: { homework: 1, subjects: 1, settings: 1 },
+      grades: { homework: 1, subjects: 1, settings: 1 },
+      settings: { settings: 1, subjects: 1 },
+      help: { settings: 1 },
+      changelog: { settings: 1 }
+    };
+    function remoteAffectsActiveView(cols) {
+      if (!Array.isArray(cols) || !cols.length) return true;
+      if (cols.indexOf('settings') >= 0) return true;
+      var map = VIEW_COLS[state.view];
+      if (!map) {
+        return cols.some(function (c) { return String(c).indexOf('folio_') !== 0; });
+      }
+      return cols.some(function (c) { return !!map[c]; });
+    }
+
     var remotePending = false;
-    var applyRemote = function () {
+    var remotePendingCols = null;
+    var applyRemote = function (cols) {
       remotePending = false;
+      remotePendingCols = null;
+      if (!remoteAffectsActiveView(cols)) {
+        renderNav();
+        updateSyncBadge();
+        return;
+      }
       /* A remote settings row changes real UI state, not just stored JSON. */
       global.I18N.setLang(global.Store.settings().lang || 'en');
       applyTheme();
@@ -224,15 +297,27 @@
       render();
     };
     global.UI.onDialogsClosed = function () {
-      if (remotePending) setTimeout(function () { if (remotePending && !global.UI.isOpen()) applyRemote(); }, 0);
+      if (remotePending) {
+        setTimeout(function () {
+          if (remotePending && !global.UI.isOpen()) applyRemote(remotePendingCols);
+        }, 0);
+      }
     };
     global.Store.on(function (evt) {
       /* Any data change invalidates per-render lookups and the search index. */
       if (global.Views && global.Views.memoClear) global.Views.memoClear();
       searchIndexCache = null;
       if (evt && evt.type === 'remote') {
-        if (global.UI.isOpen && global.UI.isOpen()) remotePending = true;
-        else applyRemote();
+        if (global.UI.isOpen && global.UI.isOpen()) {
+          remotePending = true;
+          if (Array.isArray(evt.collections) && evt.collections.length) {
+            remotePendingCols = (remotePendingCols || []).concat(evt.collections);
+          } else {
+            remotePendingCols = null;
+          }
+        } else {
+          applyRemote(evt.collections || null);
+        }
       } else if (evt && evt.type === 'reload') {
         render();
       } else if (evt && evt.type === 'settings') {
@@ -254,18 +339,28 @@
     if (global.SYNC.isConfigured && global.SYNC.isConfigured()) {
       try { global.SYNC.now(); } catch (e) {}
       var syncStartWarned = false;
+      var unsubBootSync = null;
+      var finishBootWatch = function () {
+        if (unsubBootSync) { try { unsubBootSync(); } catch (e) {} unsubBootSync = null; }
+      };
       var syncWatch = setTimeout(function () {
+        finishBootWatch();
         if (syncStartWarned) return;
         var st = global.SYNC.state();
         if (st && (st.phase === 'error' || (st.pending > 0 && st.phase !== 'syncing' && !st.online))) {
           syncStartWarned = true;
           global.UI.toast(T('sync_start_failed'), 'warn');
         }
-      }, 6000);
-      global.SYNC.on(function () {
+      }, 6500);
+      unsubBootSync = global.SYNC.on(function () {
         var st = global.SYNC.state();
-        if (st && st.phase === 'error' && !syncStartWarned) {
+        if (st && st.phase === 'idle') {
+          clearTimeout(syncWatch);
+          finishBootWatch();
+        } else if (st && st.phase === 'error' && !syncStartWarned) {
           syncStartWarned = true;
+          clearTimeout(syncWatch);
+          finishBootWatch();
           global.UI.toast(T('sync_start_failed'), 'warn');
         }
       });
@@ -381,11 +476,26 @@
         if (!bootRescued || global.Store.dataHealth().status !== 'rescued') global.Store.checkpoint(reason, true);
       } catch (e) { /* the existing snapshots remain untouched */ }
     }
+    sanitizeDateState(false);
+    var lastActiveAt = Date.now();
     window.addEventListener('pagehide', function () { preserveForBackground('pagehide'); });
+    window.addEventListener('pageshow', function () {
+      var longPause = (Date.now() - lastActiveAt) > 3 * 3600 * 1000;
+      lastActiveAt = Date.now();
+      sanitizeDateState(longPause);
+      refreshForClock(true);
+    });
     document.addEventListener('freeze', function () { preserveForBackground('freeze'); });
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) preserveForBackground('background');
-      else refreshForClock(true);
+      if (document.hidden) {
+        lastActiveAt = Date.now();
+        preserveForBackground('background');
+      } else {
+        var longPause = (Date.now() - lastActiveAt) > 3 * 3600 * 1000;
+        lastActiveAt = Date.now();
+        sanitizeDateState(longPause);
+        refreshForClock(true);
+      }
     });
     /* The app can sit open (or suspended) across midnight. Re-render when
        the date changes, and keep the timetable's "now / in N min" card on
@@ -420,6 +530,7 @@
     if (bootRoute) applyRoute(bootRoute.view, bootRoute.arg);
     if (els.sidebar) syncSidebarDrawer();
     render();
+    global.__spBooted = true;
     renderedDay = U.today();
     initHistory();
     stripUpdateQuery();
@@ -428,6 +539,16 @@
     setTimeout(function () { celebrateUpdate(false); }, 900);
     setTimeout(function () { if (global.Guide && global.Guide.maybeAutoStart) global.Guide.maybeAutoStart(); }, 1150);
     setTimeout(reminderCheck, 1200);
+    try {
+      var idlePreload = global.requestIdleCallback || function (fn) { return setTimeout(fn, 150); };
+      setTimeout(function () {
+        idlePreload(function () {
+          App.ensureToolsLoaded(function () {
+            idlePreload(function () { App.ensureReleaseLoaded(); });
+          });
+        });
+      }, 1200);
+    } catch (e) {}
 
     /* If this copy had to adapt records written by an older build, say so —
        once. "Your data came across" is the single thing a user most wants
@@ -470,13 +591,19 @@
       }, 2200);
     }
 
-    /* A phone opens Notes on demand. The worker still caches the Notes UI for
-       offline use, without parsing it or downloading the 3D scene on Calendar. */
+    /* Notes Galaxy warm-up:
+       1) On ALL capable devices (including modern phones unless Save-Data or <2GB RAM),
+          warm folio-bundle.js + galaxy.html + galaxy-engine.js right after first paint,
+          and pre-mount the hidden Notes host on idle (paused immediately on orbit-ready
+          at 0% idle GPU) so entering Notes on mobile is <100ms instant. */
     try {
-      var isDesktopFast = (navigator.hardwareConcurrency || 4) > 4 &&
-        !(global.matchMedia && global.matchMedia('(pointer:coarse)').matches);
+      var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      var saveData = !!(conn && conn.saveData);
+      var lowMem = !!(navigator.deviceMemory && navigator.deviceMemory < 2);
+      var canPrewarm = !saveData && !lowMem;
+      var isMobileCoarse = !!(global.matchMedia && (global.matchMedia('(pointer:coarse)').matches || global.matchMedia('(max-width: 760px)').matches));
       var prewarmNotes = function () {
-        if (!isDesktopFast || state.view === 'folio' || document.getElementById('folio-stage')) return;
+        if (!canPrewarm || state.view === 'folio' || document.getElementById('folio-stage')) return;
         if (!global.FolioHost || !global.FolioHost.mount) return;
         var stg = document.createElement('div');
         stg.id = 'folio-stage';
@@ -489,10 +616,21 @@
         if (fh) {
           stg.appendChild(fh);
           els.main.insertBefore(stg, els.rail);
+          /* On mobile, pause the prewarmed galaxy right after orbit-ready so idle GPU is 0%. */
+          var stopWhenReady = function (ev) {
+            if (!ev || !ev.data || ev.data.type !== 'orbit-ready') return;
+            window.removeEventListener('message', stopWhenReady);
+            if (state.view !== 'folio' && global.FolioHost && global.FolioHost.pause) {
+              setTimeout(function () {
+                if (state.view !== 'folio' && global.FolioHost && global.FolioHost.pause) global.FolioHost.pause();
+              }, 80);
+            }
+          };
+          window.addEventListener('message', stopWhenReady);
         }
       };
       var warmNotesAssets = function () {
-        if (!global.fetch || location.protocol.indexOf('http') !== 0) return;
+        if (!canPrewarm || !global.fetch || location.protocol.indexOf('http') !== 0) return;
         ensureFolio().then(function () {
           var warmPromise;
           if (global.GalaxyCache && typeof global.GalaxyCache.warm === 'function') {
@@ -507,35 +645,25 @@
             var q = [vq, scq].filter(Boolean).join('&');
             var qs = q ? '?' + q : '';
             var assets = [
-              { key: 'folio/galaxy.html', rel: 'folio/galaxy.html' + qs, kind: 'html' },
-              { key: 'folio/galaxy-engine.js', rel: 'folio/galaxy-engine.js' + qs, kind: 'js' },
-              { key: 'folio/andromeda-m31.bin', rel: 'folio/andromeda-m31.bin' + qs, kind: 'bin' }
+              { key: 'folio/galaxy.html', rel: 'folio/galaxy.html' + qs },
+              { key: 'folio/galaxy-engine.js', rel: 'folio/galaxy-engine.js' + qs }
             ];
-            /* Plain fetches: the service worker stores them in its own
-               versioned bucket. The page used to write into a hard-coded
-               bucket name no worker owned (handoff-data #3). */
-            var openCache = Promise.resolve(null);
-            warmPromise = openCache.then(function (cache) {
-              return Promise.all(assets.map(function (item) {
-                var u = new URL(item.rel, global.location.href).href;
-                if (global.SYNC && typeof global.SYNC.withRelayQuery === 'function') u = global.SYNC.withRelayQuery(u);
-                return global.fetch(u, { credentials: 'same-origin' }).then(function (res) {
-                  if (res && res.ok && cache) return cache.put(item.key, res.clone()).catch(function () {});
-                }).catch(function () {});
-              }));
-            });
+            if (!isMobileCoarse) assets.push({ key: 'folio/andromeda-m31.bin', rel: 'folio/andromeda-m31.bin' + qs });
+            warmPromise = Promise.all(assets.map(function (item) {
+              var u = new URL(item.rel, global.location.href).href;
+              if (global.SYNC && typeof global.SYNC.withRelayQuery === 'function') u = global.SYNC.withRelayQuery(u);
+              return global.fetch(u, { credentials: 'same-origin' }).catch(function () {});
+            }));
           }
           warmPromise.then(function () {
-            if (isDesktopFast && state.view !== 'folio') {
-              if (typeof global.requestIdleCallback === 'function') global.requestIdleCallback(prewarmNotes, { timeout: 1200 });
-              else setTimeout(prewarmNotes, 120);
+            if (canPrewarm && state.view !== 'folio') {
+              if (typeof global.requestIdleCallback === 'function') global.requestIdleCallback(prewarmNotes, { timeout: 1400 });
+              else setTimeout(prewarmNotes, isMobileCoarse ? 550 : 120);
             }
           }).catch(function () {});
         }).catch(function () {});
       };
-      if (!global.UI.isMobile() && !(navigator.connection && navigator.connection.saveData)) {
-        setTimeout(warmNotesAssets, 120);
-      }
+      setTimeout(warmNotesAssets, isMobileCoarse ? 250 : 120);
     } catch (e) {}
 
     /* After the first paint, check for updates without competing with boot. */
@@ -572,15 +700,10 @@
             if (offered) return;
             offered = true;
             Update.check().then(function (r) {
-              /* The server answered and is not ahead of this build: the
-                 waiting worker carries nothing newer (a same-build re-install,
-                 or only an older build is reachable). It takes over quietly
-                 at the next cold start; never offer an "update" to the build
-                 already running, and never a downgrade. */
-              if (r && r.ok && !r.behind) return;
-              showUpdatePrompt(r && r.ok ? r : { latest: '', version: '' });
+              if (!r || !r.ok || !r.behind) return;
+              showUpdatePrompt(r);
             }, function () {
-              showUpdatePrompt({ latest: '', version: '' });
+              /* Never prompt blindly if the version check failed — prevents stale SW rollbacks. */
             });
           };
           if (worker.state === 'installed') fire();
@@ -599,6 +722,8 @@
     var sb = els.sidebar;
     sb.innerHTML = '';
 
+    var headRow = document.createElement('div');
+    headRow.className = 'sidebar__head';
     var brand = document.createElement('button');
     brand.className = 'brand';
     brand.type = 'button';
@@ -609,7 +734,16 @@
       '<span class="brand__text"><span class="brand__name">' + U.escapeHtml(T('app_name')) + '</span>' +
       '<span class="brand__tag">' + U.escapeHtml(T('app_tag')) + '</span></span>';
     brand.addEventListener('click', function () { App.go('calendar'); });
-    sb.appendChild(brand);
+    headRow.appendChild(brand);
+
+    var sbClose = document.createElement('button');
+    sbClose.type = 'button';
+    sbClose.className = 'iconbtn sidebar__close';
+    sbClose.setAttribute('aria-label', T('close') || 'Close');
+    sbClose.appendChild(global.UI.icon('close', 18));
+    sbClose.addEventListener('click', function () { closeSidebar(true); });
+    headRow.appendChild(sbClose);
+    sb.appendChild(headRow);
 
     var nav = document.createElement('nav');
     nav.className = 'navlist';
@@ -708,6 +842,17 @@
       if (global.FolioHost && global.FolioHost.toggleControls) global.FolioHost.toggleControls();
     });
     tb.insertBefore(noteAdd, search);
+
+    /* V9.2.0 — 1-tap Fast List Mode toggle on Notes (instant load without WebGL on phones). */
+    var notesModeBtn = document.createElement('button');
+    notesModeBtn.type = 'button';
+    notesModeBtn.id = 'notes-mode-btn';
+    notesModeBtn.className = 'btn btn--xs btn--ghost topbar__notesmode';
+    notesModeBtn.style.display = state.view === 'folio' ? '' : 'none';
+    notesModeBtn.addEventListener('click', function () {
+      setNotesMode(notesModePref() === 'list' ? 'galaxy' : 'list');
+    });
+    tb.insertBefore(notesModeBtn, noteAdd);
 
     /* The overlay is opened once and filters in place. Opening a new dialog on
        every keystroke stacked dialogs and made the page flash. */
@@ -860,8 +1005,11 @@
       ['grades', 'chart', 'nav_grades', null],
       ['tools', 'grid', 'nav_tools', null]
     ];
+    var TABBAR_VIEWS = { calendar: 1, folio: 1, timetable: 1, homework: 1, grades: 1, tools: 1 };
     items.forEach(function (it) {
-      nav.appendChild(navItem(it[0], it[1], it[2], it[3], it[4]));
+      var btn = navItem(it[0], it[1], it[2], it[3], it[4]);
+      if (TABBAR_VIEWS[it[0]]) btn.classList.add('navitem--in-tabbar');
+      nav.appendChild(btn);
     });
 
     var sep = document.createElement('div');
@@ -869,7 +1017,9 @@
     nav.appendChild(sep);
 
     /* pinned tools */
-    var pinned = global.Store.orderedTools(global.Tools.registry).filter(function (o) { return o.fav && !o.hidden; });
+    var pinned = (global.Tools && global.Tools.registry)
+      ? global.Store.orderedTools(global.Tools.registry).filter(function (o) { return o.fav && !o.hidden; })
+      : [];
     if (pinned.length) {
       var lbl = document.createElement('div');
       lbl.className = 'navlabel';
@@ -994,6 +1144,10 @@
   /* ------------------------------------------------------------------ */
   var SETTINGS_TABS = ['general', 'appearance', 'data', 'grades', 'about'];
   function applyRoute(view, arg) {
+    if (typeof view === 'string' && view.indexOf('tool:') === 0) {
+      arg = view.slice(5);
+      view = 'tool';
+    }
     /* One notes product, not two editors. Old bookmarks for the retired Class
        notes tool land in Folio, whose planner bridge already carries the same
        records forward as pn_<id>. No note data is removed. */
@@ -1005,8 +1159,8 @@
       state.view = view;
     }
     if (view === 'settings' && SETTINGS_TABS.indexOf(arg) >= 0) state.settingsTab = arg;
-    if (view === 'homework') state.hwTab = arg === 'todo' ? 'todo' : 'homework';
-    if (view === 'calendar') state.calCursor = state.calCursor || U.today();
+    if (view === 'homework') state.hwTab = arg === 'todo' ? 'todo' : (arg === 'finished' ? 'finished' : 'homework');
+    if (view === 'calendar') state.calCursor = U.isValidDateKey(state.calCursor) ? state.calCursor : U.today();
   }
 
   function goTo(view, arg, how) {
@@ -1040,14 +1194,14 @@
   function routeArg() {
     if (state.view === 'tool') return state.toolId;
     if (state.view === 'settings') return state.settingsTab;
-    if (state.view === 'homework') return state.hwTab === 'todo' ? 'todo' : '';
+    if (state.view === 'homework') return state.hwTab === 'todo' ? 'todo' : (state.hwTab === 'finished' ? 'finished' : '');
     return '';
   }
   function routeHash() {
     if (state.view === 'folio') return '#notes';
     if (state.view === 'tool') return '#tool/' + encodeURIComponent(state.toolId || '');
     if (state.view === 'settings' && state.settingsTab && state.settingsTab !== 'general') return '#settings/' + state.settingsTab;
-    if (state.view === 'homework' && state.hwTab === 'todo') return '#homework/todo';
+    if (state.view === 'homework' && (state.hwTab === 'todo' || state.hwTab === 'finished')) return '#homework/' + state.hwTab;
     return '#' + state.view;
   }
   function parseRouteHash(hash) {
@@ -1058,8 +1212,9 @@
     var head = parts[0].toLowerCase();
     if (head === 'tool') {
       var id = parts[1] || '';
-      if (id && global.Tools && global.Tools.byId && global.Tools.byId(id)) return { view: 'tool', arg: id };
       if (id === 'notes') return { view: 'folio', arg: '' };
+      if (!id) return null;
+      if (!global.Tools || !global.Tools.byId || global.Tools.byId(id)) return { view: 'tool', arg: id };
       return null;
     }
     if (!Object.prototype.hasOwnProperty.call(HASH_VIEWS, head)) return null;
@@ -1125,7 +1280,7 @@
       if (sameView) {
         /* Same view: only a tab change (Settings tab, Homework or To-Do) is a step. */
         if (r.view === 'settings') { if (!r.arg || r.arg === state.settingsTab) return; }
-        else if (r.view === 'homework') { if ((r.arg === 'todo') === (state.hwTab === 'todo')) return; }
+        else if (sameView && r.view === 'homework') { if ((r.arg || 'homework') === (state.hwTab || 'homework')) return; }
         else return;
       }
       goTo(r.view, r.arg, 'none');
@@ -1143,20 +1298,35 @@
     } catch (e) {}
   }
 
+  function sanitizeDateState(snapStalePast) {
+    var today = U.today();
+    function validBounded(k) {
+      return U.isValidDateKey(k) && k >= '2020-01-01' && k <= '2040-12-31';
+    }
+    if (!validBounded(state.selectedDay) || (snapStalePast && state.selectedDay < today)) state.selectedDay = today;
+    if (!validBounded(state.calCursor) || (snapStalePast && state.calCursor < today)) state.calCursor = today;
+    if (state.ttDay && (!validBounded(state.ttDay) || (snapStalePast && state.ttDay < today))) state.ttDay = null;
+  }
+
   /* Re-render after the date rolls over (resume next morning) and keep the
      timetable "now" card current. Never while the user is typing in the
      view or while Notes is open. */
   var renderedDay = '';
   function refreshForClock(resumed) {
+    sanitizeDateState(false);
     var now = U.today();
     var rolled = renderedDay && now !== renderedDay;
     if (rolled) {
-      if (state.selectedDay === renderedDay) state.selectedDay = now;
-      if (state.calCursor === renderedDay) state.calCursor = now;
-      if (state.ttDay === renderedDay) state.ttDay = null;
+      if (state.selectedDay <= renderedDay) state.selectedDay = now;
+      if (state.calCursor <= renderedDay) state.calCursor = now;
+      if (state.ttDay && state.ttDay <= renderedDay) state.ttDay = null;
     }
     var wanted = rolled || state.view === 'timetable' || (resumed && Date.now() - state.lastRendered > 60000);
-    if (!wanted || state.view === 'folio') return;
+    if (state.view === 'folio') {
+      if (rolled) renderedDay = now;
+      return;
+    }
+    if (!wanted) return;
     var a = document.activeElement;
     if (global.UI.isOpen && global.UI.isOpen()) return;
     if (a && els.main && els.main.contains(a) && (!rolled || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName || ''))) return;
@@ -1190,7 +1360,7 @@
       case 'calendar': return T('nav_calendar');
       case 'folio': return T('nav_notes');
       case 'timetable': return T('nav_timetable');
-      case 'homework': return T('homework');
+      case 'homework': return state.hwTab === 'todo' ? T('todo_title') : (state.hwTab === 'finished' ? T('nav_finished') : T('homework'));
       /* The card header says the long name; the bar only has 132px on a
          phone and was clipping it to "Finished ho…". */
       case 'finished': return T('nav_finished');
@@ -1200,7 +1370,7 @@
       case 'changelog': return T('changelog');
       case 'help': return T('help');
       case 'tool': {
-        var t = global.Tools.byId(state.toolId);
+        var t = (global.Tools && global.Tools.byId) ? global.Tools.byId(state.toolId) : null;
         return t ? global.Tools.label(t.title) : T('tools');
       }
       default: return T('app_name');
@@ -1221,13 +1391,19 @@
         }
         return T('tt_sub');
       }
-      case 'homework': return T('homework_active');
+      case 'homework': return state.hwTab === 'todo'
+        ? T('todo_sub')
+        : (state.hwTab === 'finished'
+          ? (global.Views && global.Views.cutoffNote ? global.Views.cutoffNote('short') : T('fin_note_short_all'))
+          : T('homework_active'));
       case 'finished': return global.Views && global.Views.cutoffNote ? global.Views.cutoffNote('short') : T('fin_note_short_all');
       case 'grades': return T('grades_all_time');
-      case 'tools': return U.countOf(global.Tools.registry.filter(function (t) { return (global.Tools.RETIRED || []).indexOf(t.id) < 0; }).length, T('unit_tool_one'), T('unit_tool_other'));
+      case 'tools': return (global.Tools && global.Tools.registry)
+        ? U.countOf(global.Tools.registry.filter(function (t) { return (global.Tools.RETIRED || []).indexOf(t.id) < 0; }).length, T('unit_tool_one'), T('unit_tool_other'))
+        : T('tools');
       case 'changelog': return T('changelog_sub');
       case 'tool': {
-        var t = global.Tools.byId(state.toolId);
+        var t = (global.Tools && global.Tools.byId) ? global.Tools.byId(state.toolId) : null;
         return t ? global.Tools.label(t.desc) : '';
       }
       default: return T('app_tag');
@@ -1331,13 +1507,29 @@
 
     /* The quick-add button is the planner's; the notes view must not show it. */
     document.body.setAttribute('data-view', state.view);
+    var notesMode = state.view === 'folio' ? notesModePref() : '';
+    if (notesMode) document.body.setAttribute('data-notes-mode', notesMode);
+    else document.body.removeAttribute('data-notes-mode');
 
     var newTopBtn = document.querySelector('.topbar__new');
     if (newTopBtn) newTopBtn.style.display = (state.view === 'folio' || state.view === 'homework') ? 'none' : '';
 
+    var notesModeBtn = document.getElementById('notes-mode-btn');
+    if (notesModeBtn) {
+      var zhMode = global.I18N.getLang() === 'zh';
+      notesModeBtn.style.display = state.view === 'folio' ? '' : 'none';
+      notesModeBtn.setAttribute('aria-pressed', notesMode === 'list' ? 'true' : 'false');
+      notesModeBtn.textContent = notesMode === 'list'
+        ? (zhMode ? '✦ 3D 星图' : '✦ 3D Galaxy')
+        : (zhMode ? '≡ 极速列表' : '≡ Fast List');
+      notesModeBtn.title = notesMode === 'list'
+        ? (zhMode ? '切换回 3D 星图笔记' : 'Switch back to 3D Galaxy view')
+        : (zhMode ? '切换为极速文字列表模式（手机秒开）' : 'Switch to instant Fast List Mode (zero WebGL)');
+    }
+
     var noteAddBtn = document.querySelector('.topbar__noteadd');
     if (noteAddBtn) {
-      noteAddBtn.style.display = state.view === 'folio' ? '' : 'none';
+      noteAddBtn.style.display = (state.view === 'folio' && notesMode === 'galaxy') ? '' : 'none';
       noteAddBtn.title = global.I18N.getLang() === 'zh' ? '笔记控制与工作进度' : 'Notes controls & Working Progress';
       noteAddBtn.setAttribute('aria-label', noteAddBtn.title);
     }
@@ -1371,7 +1563,7 @@
     /* Keep #folio-stage permanently attached inside els.main so switching tabs
        NEVER detaches the 3D iframe or destroys its WebGL context. */
     var folioStage = document.getElementById('folio-stage');
-    if (state.view === 'folio') {
+    if (state.view === 'folio' && notesMode === 'galaxy') {
       Array.prototype.slice.call(els.main.children).forEach(function (child) {
         if (child !== els.rail && child !== folioStage) els.main.removeChild(child);
       });
@@ -1435,7 +1627,7 @@
     els.rail.style.display = '';
 
     var wideViews = ['settings', 'help', 'tools', 'grades', 'finished', 'tool'];
-    var showRail = state.view === 'calendar' || state.view === 'homework';
+    var showRail = state.view === 'calendar' || (state.view === 'homework' && state.hwTab !== 'finished');
     if (!showRail) {
       els.main.classList.add('main--wide');
       els.rail.style.display = 'none';
@@ -1455,6 +1647,9 @@
     /* A view that throws must not leave a blank column behind. */
     try {
     switch (state.view) {
+      case 'folio':
+        col.appendChild(renderFastNotesList());
+        break;
       case 'calendar':
         node = global.Views.calendar(state);
         col.appendChild(node);
@@ -1465,25 +1660,13 @@
           els.rail.appendChild(calendarSideRail());
         }
         break;
-      case 'folio': {
-        /* Not a tool and not a link: the notes app is mounted in place,
-           inside a shadow root, so it is part of this window. */
-        var fh = global.FolioHost && global.FolioHost.mount();
-        if (fh) {
-          els.main.classList.add('main--folio');
-          col.classList.add('main__col--folio');
-          col.appendChild(fh);
-          if (global.FolioHost.syncRail) global.FolioHost.syncRail();
-        }
-        break;
-      }
       case 'timetable':
         col.appendChild(global.Views.timetable(state));
         break;
       case 'homework':
         node = global.Views.homework(state);
         col.appendChild(node);
-        els.rail.appendChild(homeworkRail());
+        if (state.hwTab !== 'finished') els.rail.appendChild(homeworkRail());
         break;
       case 'finished':
         col.appendChild(global.Views.finished(state));
@@ -1492,10 +1675,20 @@
         col.appendChild(global.Views.grades(state));
         break;
       case 'tools':
-        col.appendChild(global.Tools.hub(state));
+        if (global.Tools && global.Tools.hub) {
+          col.appendChild(global.Tools.hub(state));
+        } else {
+          col.appendChild(global.UI.empty(global.I18N.getLang() === 'zh' ? '正在加载工具箱…' : 'Loading Study Tools…'));
+          App.ensureToolsLoaded(function () { if (state.view === 'tools') renderView(); });
+        }
         break;
       case 'tool':
-        col.appendChild(toolView());
+        if (global.Tools && global.Tools.byId) {
+          col.appendChild(toolView());
+        } else {
+          col.appendChild(global.UI.empty(global.I18N.getLang() === 'zh' ? '正在加载工具…' : 'Loading tool…'));
+          App.ensureToolsLoaded(function () { if (state.view === 'tool') renderView(); });
+        }
         break;
       case 'settings':
         col.appendChild(settingsView());
@@ -1820,7 +2013,7 @@
       var key = U.addDays(U.today(), i);
       var mins = 0;
       global.Store.all('homework').forEach(function (h) {
-        if (h.status !== 'done' && h.dueDate === key) mins += h.estMinutes || 30;
+        if (h.status !== 'done' && h.dueDate === key) mins += h.estMinutes || (global.Store.settings().defaultEstimate || 30);
       });
       days.push({ key: key, mins: mins });
     }
@@ -1955,12 +2148,14 @@
         [subj, l.room, l.teacher, l.note, p.index, time],
         function () { App.go('timetable'); });
     });
-    global.Tools.registry.forEach(function (t) {
-      if ((global.Tools.RETIRED || []).indexOf(t.id) >= 0) return;
-      searchAdd(out, 'tool', t.id, global.Tools.label(t.title), global.Tools.label(t.desc),
-        [global.Tools.label(t.title), global.Tools.label(t.desc), t.keywords],
-        function () { App.go('tool', t.id); });
-    });
+    if (global.Tools && global.Tools.registry) {
+      global.Tools.registry.forEach(function (t) {
+        if ((global.Tools.RETIRED || []).indexOf(t.id) >= 0) return;
+        searchAdd(out, 'tool', t.id, global.Tools.label(t.title), global.Tools.label(t.desc),
+          [global.Tools.label(t.title), global.Tools.label(t.desc), t.keywords],
+          function () { App.go('tool', t.id); });
+      });
+    }
     return out;
   }
   function searchScore(item, words, raw) {
@@ -2137,6 +2332,335 @@
   /* ------------------------------------------------------------------ */
   /* Quick add                                                           */
   /* ------------------------------------------------------------------ */
+  function notesModePref() {
+    try {
+      var saved = localStorage.getItem('sp_notes_mode');
+      if (saved === 'list') return 'list';
+      if (saved === 'galaxy') return 'galaxy';
+    } catch (e) {}
+    try {
+      if (global.matchMedia && global.matchMedia('(max-width: 760px)').matches) return 'list';
+    } catch (e2) {}
+    return 'galaxy';
+  }
+  function setNotesMode(mode) {
+    var next = mode === 'list' ? 'list' : 'galaxy';
+    try { localStorage.setItem('sp_notes_mode', next); } catch (e) {}
+    if (next === 'list' && global.FolioHost && global.FolioHost.pause) global.FolioHost.pause();
+    renderView();
+  }
+
+  var fastNotesFilter = { q: '', subject: 'all' };
+  function renderFastNotesList() {
+    var zh = global.I18N.getLang() === 'zh';
+    var root = document.createElement('div');
+    root.className = 'fastnotes stack';
+    root.setAttribute('data-testid', 'fast-notes-list');
+
+    var hero = document.createElement('div');
+    hero.className = 'card card--pad fastnotes__hero';
+    var topRow = document.createElement('div');
+    topRow.className = 'fastnotes__head';
+    var titleBox = document.createElement('div');
+    var h = document.createElement('h2');
+    h.className = 'fastnotes__title';
+    h.textContent = zh ? '笔记 · 极速列表' : 'Notes · Fast List';
+    var sub = document.createElement('div');
+    sub.className = 'fastnotes__sub';
+    titleBox.appendChild(h);
+    titleBox.appendChild(sub);
+
+    var actBox = document.createElement('div');
+    actBox.className = 'fastnotes__actions';
+    var newBtn = document.createElement('button');
+    newBtn.type = 'button';
+    newBtn.className = 'btn btn--sm btn--primary';
+    newBtn.textContent = zh ? '+ 新建笔记' : '+ New note';
+    newBtn.addEventListener('click', function () { openNoteDialog(null); });
+    var galBtn = document.createElement('button');
+    galBtn.type = 'button';
+    galBtn.className = 'btn btn--sm btn--ghost';
+    galBtn.textContent = zh ? '进入 3D 星图' : 'Open 3D Galaxy';
+    galBtn.addEventListener('click', function () { setNotesMode('galaxy'); });
+    actBox.appendChild(newBtn);
+    actBox.appendChild(galBtn);
+    topRow.appendChild(titleBox);
+    topRow.appendChild(actBox);
+    hero.appendChild(topRow);
+
+    var searchInp = document.createElement('input');
+    searchInp.type = 'search';
+    searchInp.className = 'input fastnotes__search';
+    searchInp.placeholder = zh ? '搜索标题、正文或标签…' : 'Search note titles, body or tags…';
+    searchInp.setAttribute('aria-label', searchInp.placeholder);
+    searchInp.value = fastNotesFilter.q;
+    searchInp.addEventListener('input', function () {
+      fastNotesFilter.q = searchInp.value;
+      drawList();
+    });
+    hero.appendChild(searchInp);
+
+    var chipRow = document.createElement('div');
+    chipRow.className = 'chips fastnotes__chips';
+    hero.appendChild(chipRow);
+    root.appendChild(hero);
+
+    var listWrap = document.createElement('div');
+    listWrap.className = 'fastnotes__list';
+    root.appendChild(listWrap);
+
+    function resolveSubject(sid) {
+      if (!sid) return null;
+      var rawId = String(sid);
+      if (rawId.indexOf('ps_') === 0) {
+        var pid = rawId.slice(3);
+        var pSub = global.Store.subjectById(pid);
+        if (pSub) return { id: rawId, name: global.Store.subjectName ? global.Store.subjectName(pid) : pSub.name, color: pSub.color || '#2447f0' };
+      }
+      var fSub = global.Store.get('folio_subject', rawId);
+      if (fSub && !fSub._del) return { id: fSub.id, name: fSub.name, color: fSub.color || '#64748b' };
+      var direct = global.Store.subjectById(rawId);
+      if (direct) return { id: 'ps_' + direct.id, name: global.Store.subjectName ? global.Store.subjectName(direct.id) : direct.name, color: direct.color || '#2447f0' };
+      return null;
+    }
+
+    function openNoteDialog(existing) {
+      var isNew = !existing;
+      var note = existing || { title: '', body: '', subjectId: fastNotesFilter.subject !== 'all' && fastNotesFilter.subject !== 'starred' ? fastNotesFilter.subject : '', starred: false, tags: [] };
+      var form = document.createElement('div');
+      form.className = 'formgrid';
+      var tf = global.UI.field({ label: zh ? '标题' : 'Title', name: 'title', value: note.title || '', wide: true, autofocus: true, placeholder: zh ? '例如：物理波动光学笔记' : 'e.g. Physics wave optics summary' });
+      form.appendChild(tf);
+
+      var sfWrap = document.createElement('label');
+      sfWrap.className = 'field';
+      sfWrap.appendChild(document.createTextNode(zh ? '科目' : 'Subject'));
+      var sel = document.createElement('select');
+      sel.className = 'input';
+      var opt0 = document.createElement('option');
+      opt0.value = '';
+      opt0.textContent = zh ? '未分类' : 'Unfiled';
+      sel.appendChild(opt0);
+      global.Store.activeSubjects().forEach(function (s) {
+        var opt = document.createElement('option');
+        opt.value = 'ps_' + s.id;
+        opt.textContent = global.Store.subjectName ? global.Store.subjectName(s.id) : s.name;
+        sel.appendChild(opt);
+      });
+      if (note.subjectId && !Array.prototype.some.call(sel.options, function (o) { return o.value === note.subjectId; })) {
+        var resolved = resolveSubject(note.subjectId);
+        if (resolved) {
+          var customOpt = document.createElement('option');
+          customOpt.value = resolved.id;
+          customOpt.textContent = resolved.name;
+          sel.appendChild(customOpt);
+        }
+      }
+      sel.value = note.subjectId || '';
+      sfWrap.appendChild(sel);
+      form.appendChild(sfWrap);
+
+      var starWrap = document.createElement('label');
+      starWrap.className = 'field fastnotes__starfield';
+      var starChk = document.createElement('input');
+      starChk.type = 'checkbox';
+      starChk.checked = !!note.starred;
+      starWrap.appendChild(starChk);
+      starWrap.appendChild(document.createTextNode(zh ? '★ 标星置顶' : '★ Starred'));
+      form.appendChild(starWrap);
+
+      var bf = global.UI.field({ label: zh ? '正文' : 'Notes', name: 'body', type: 'textarea', value: note.body || '', wide: true, placeholder: zh ? '支持自由记录…' : 'Write your notes…' });
+      if (bf._input) bf._input.rows = 7;
+      form.appendChild(bf);
+
+      var actions = [];
+      if (!isNew) {
+        actions.push({
+          label: T('delete'), kind: 'danger', apart: true,
+          onClick: function () {
+            global.Store.remove('folio_note', existing.id);
+            if (global.SYNC && global.SYNC.now) global.SYNC.now();
+            drawChips();
+            drawList();
+            return true;
+          }
+        });
+      }
+      actions.push({ label: T('cancel') });
+      actions.push({
+        label: T('save'), kind: 'primary', submit: true,
+        onClick: function () {
+          var v = global.UI.readFields(form);
+          var title = String(v.title || '').trim();
+          var body = String(v.body || '').trim();
+          if (!title && !body) {
+            global.UI.fieldError(tf, T('form_title_needed'));
+            return false;
+          }
+          var now = Date.now();
+          if (isNew) {
+            global.Store.add('folio_note', {
+              id: 'fn_' + now.toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+              title: title || (body.split('\n')[0] || 'Untitled').slice(0, 60),
+              body: body,
+              subjectId: sel.value || '',
+              tags: [],
+              starred: !!starChk.checked,
+              created: now,
+              updated: now
+            });
+          } else {
+            global.Store.put('folio_note', Object.assign({}, existing, {
+              title: title || existing.title || 'Untitled',
+              body: body,
+              subjectId: sel.value || '',
+              starred: !!starChk.checked,
+              updated: now
+            }));
+          }
+          if (global.SYNC && global.SYNC.now) global.SYNC.now();
+          drawChips();
+          drawList();
+          return true;
+        }
+      });
+
+      global.UI.dialog({
+        title: isNew ? (zh ? '新建笔记' : 'New note') : (note.title || (zh ? '编辑笔记' : 'Edit note')),
+        body: form,
+        size: 'md',
+        actions: actions
+      });
+    }
+
+    function drawChips() {
+      chipRow.innerHTML = '';
+      var notes = global.Store.all('folio_note').filter(function (n) { return n && !n._del; });
+      sub.textContent = notes.length + (zh ? ' 篇笔记 · 极速原生列表' : ' notes · Instant native list');
+      var makeChip = function (key, label) {
+        return global.UI.chip(label, {
+          kind: fastNotesFilter.subject === key ? 'accent' : 'outline',
+          onClick: function () { fastNotesFilter.subject = key; drawChips(); drawList(); }
+        });
+      };
+      chipRow.appendChild(makeChip('all', (zh ? '全部' : 'All') + ' (' + notes.length + ')'));
+      var starredN = notes.filter(function (n) { return !!n.starred; }).length;
+      if (starredN) chipRow.appendChild(makeChip('starred', '★ ' + (zh ? '星标' : 'Starred') + ' (' + starredN + ')'));
+      global.Store.activeSubjects().forEach(function (s) {
+        var sid = 'ps_' + s.id;
+        var cnt = notes.filter(function (n) { return n.subjectId === sid || n.subjectId === s.id; }).length;
+        if (!cnt) return;
+        var name = global.Store.subjectName ? global.Store.subjectName(s.id) : s.name;
+        chipRow.appendChild(makeChip(sid, name + ' (' + cnt + ')'));
+      });
+    }
+
+    function drawList() {
+      listWrap.innerHTML = '';
+      var q = String(fastNotesFilter.q || '').trim().toLowerCase();
+      var notes = global.Store.all('folio_note').filter(function (n) { return n && !n._del; }).slice();
+      notes.sort(function (a, b) {
+        if (!!a.starred !== !!b.starred) return a.starred ? -1 : 1;
+        return (b.updated || 0) - (a.updated || 0);
+      });
+      var filtered = notes.filter(function (n) {
+        if (fastNotesFilter.subject === 'starred' && !n.starred) return false;
+        if (fastNotesFilter.subject !== 'all' && fastNotesFilter.subject !== 'starred') {
+          var rawMatch = n.subjectId === fastNotesFilter.subject || ('ps_' + n.subjectId) === fastNotesFilter.subject;
+          if (!rawMatch) return false;
+        }
+        if (!q) return true;
+        var s = resolveSubject(n.subjectId);
+        var hay = [n.title, n.body, (n.tags || []).join(' '), s ? s.name : ''].join(' ').toLowerCase();
+        return hay.indexOf(q) >= 0;
+      });
+
+      if (!filtered.length) {
+        var empty = document.createElement('div');
+        empty.className = 'card card--pad fastnotes__empty';
+        empty.textContent = q || fastNotesFilter.subject !== 'all'
+          ? (zh ? '没有找到匹配的笔记。' : 'No matching notes.')
+          : (zh ? '还没有笔记，点击上方“+ 新建笔记”开始记录。' : 'No notes yet. Tap "+ New note" above to start.');
+        listWrap.appendChild(empty);
+        return;
+      }
+
+      filtered.forEach(function (n) {
+        var card = document.createElement('div');
+        card.className = 'card fastnotes__item';
+        card.setAttribute('data-note-id', n.id);
+        card.tabIndex = 0;
+        card.setAttribute('role', 'button');
+
+        var subj = resolveSubject(n.subjectId);
+        var row = document.createElement('div');
+        row.className = 'fastnotes__itemhead';
+        var left = document.createElement('div');
+        left.className = 'fastnotes__itemtitle';
+        if (subj) {
+          var dot = document.createElement('span');
+          dot.className = 'fastnotes__dot';
+          dot.style.background = subj.color;
+          left.appendChild(dot);
+        }
+        var strong = document.createElement('strong');
+        strong.textContent = n.title || (zh ? '无标题笔记' : 'Untitled');
+        left.appendChild(strong);
+        row.appendChild(left);
+
+        var starBtn = document.createElement('button');
+        starBtn.type = 'button';
+        starBtn.className = 'fastnotes__star' + (n.starred ? ' is-on' : '');
+        starBtn.textContent = n.starred ? '★' : '☆';
+        starBtn.title = zh ? '星标切换' : 'Toggle star';
+        starBtn.setAttribute('aria-label', starBtn.title);
+        starBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          global.Store.put('folio_note', Object.assign({}, n, { starred: !n.starred, updated: Date.now() }));
+          if (global.SYNC && global.SYNC.now) global.SYNC.now();
+          drawChips();
+          drawList();
+        });
+        row.appendChild(starBtn);
+        card.appendChild(row);
+
+        var excerpt = String(n.body || '').replace(/\s+/g, ' ').trim();
+        if (excerpt) {
+          var p = document.createElement('div');
+          p.className = 'fastnotes__excerpt';
+          p.textContent = excerpt.length > 140 ? excerpt.slice(0, 140) + '…' : excerpt;
+          card.appendChild(p);
+        }
+
+        var meta = document.createElement('div');
+        meta.className = 'fastnotes__meta';
+        if (subj) {
+          var sb = document.createElement('span');
+          sb.className = 'fastnotes__subj';
+          sb.textContent = subj.name;
+          meta.appendChild(sb);
+        }
+        if (n.updated) {
+          var dt = new Date(n.updated);
+          var ts = document.createElement('span');
+          ts.textContent = String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0') + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+          meta.appendChild(ts);
+        }
+        card.appendChild(meta);
+
+        card.addEventListener('click', function () { openNoteDialog(n); });
+        card.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNoteDialog(n); }
+        });
+        listWrap.appendChild(card);
+      });
+    }
+
+    drawChips();
+    drawList();
+    return root;
+  }
+
   function quickAdd() {
     var form = document.createElement('div');
     form.className = 'formgrid';
@@ -2174,6 +2698,52 @@
       if (fi) fi.setAttribute('aria-label', T('title'));
     }
     form.appendChild(f);
+
+    var parsePreview = document.createElement('div');
+    parsePreview.className = 'quickparse';
+    parsePreview.style.display = 'none';
+    form.appendChild(parsePreview);
+
+    var manualCat = false, manualDue = false;
+    var updateParse = function () {
+      if (!global.Forms.parseQuickLine) return;
+      var parsed = global.Forms.parseQuickLine(f._input.value);
+      parsePreview.innerHTML = '';
+      if (!parsed.badges.length) {
+        parsePreview.style.display = 'none';
+      } else {
+        parsePreview.style.display = 'flex';
+        parsed.badges.forEach(function (b) {
+          var tag = document.createElement('span');
+          tag.className = 'quickparse__tag quickparse__tag--' + b.kind;
+          tag.textContent = b.label;
+          parsePreview.appendChild(tag);
+        });
+      }
+      if (parsed.subjectId && subjPick && subjPick.isAuto && subjPick.isAuto()) {
+        subjPick.setValue(parsed.subjectId, T('subj_why_title'));
+      }
+      if (!manualCat && parsed.category) {
+        chosenCat = parsed.category;
+        Array.prototype.forEach.call(cats.querySelectorAll('.chip'), function (ch) {
+          var active = ch.textContent === global.Forms.catLabel(chosenCat);
+          ch.classList.toggle('chip--accent', active);
+          ch.classList.toggle('chip--outline', !active);
+          ch.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      }
+      if (!manualDue && parsed.dueDate) {
+        chosenDue = parsed.dueDate;
+        Array.prototype.forEach.call(dueRow.querySelectorAll('.chip'), function (dc) {
+          var targetDue = dc.getAttribute('data-due') || '';
+          var active = targetDue === chosenDue;
+          dc.classList.toggle('chip--accent', active);
+          dc.classList.toggle('chip--outline', !active);
+          dc.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      }
+    };
+    f._input.addEventListener('input', updateParse);
     /* Subject in one tap: today's lessons first, and typing "phy ws 3" picks
        Physics by itself. */
     var subjOpts = global.Store.activeSubjects().map(function (s) { return { value: s.id, label: global.Store.subjectName(s.id) }; });
@@ -2209,7 +2779,7 @@
     global.Forms.CATS.forEach(function (c) {
       var ch = global.UI.chip(global.Forms.catLabel(c), {
         kind: c === 'homework' ? 'accent' : 'outline',
-        onClick: function () { chosenCat = c; pick(cats, ch); }
+        onClick: function () { manualCat = true; chosenCat = c; pick(cats, ch); }
       });
       ch.setAttribute('aria-pressed', c === 'homework' ? 'true' : 'false');
       cats.appendChild(ch);
@@ -2220,10 +2790,12 @@
     var dueRow = document.createElement('div');
     dueRow.className = 'chips';
     [['today', 0], ['tomorrow', 1], ['+3', 3], ['+7', 7]].forEach(function (p) {
+      var dVal = U.addDays(U.today(), p[1]);
       var dc = global.UI.chip(p[0] === 'today' ? T('today') : p[0] === 'tomorrow' ? T('tomorrow') : G(p[0], T('gn_in_days', { n: p[1] })), {
         kind: p[1] === 0 ? 'accent' : 'outline',
-        onClick: function () { chosenDue = U.addDays(U.today(), p[1]); pick(dueRow, dc); }
+        onClick: function () { manualDue = true; chosenDue = dVal; pick(dueRow, dc); }
       });
+      dc.setAttribute('data-due', dVal);
       dc.setAttribute('aria-pressed', p[1] === 0 ? 'true' : 'false');
       dueRow.appendChild(dc);
     });
@@ -2235,15 +2807,23 @@
         global.UI.fieldError(f, T('form_title_needed'));
         return false;
       }
+      var parsed = global.Forms.parseQuickLine ? global.Forms.parseQuickLine(v.title) : null;
+      var finalTitle = (parsed && parsed.title) ? parsed.title : v.title.trim();
+      var finalSubj = v.subjectId || (parsed && parsed.subjectId) || '';
+      var finalDue = manualDue ? chosenDue : ((parsed && parsed.dueDate) || chosenDue);
+      var finalCat = manualCat ? chosenCat : ((parsed && parsed.category) || chosenCat);
+      var finalEst = (parsed && parsed.estMinutes) || global.Store.settings().defaultEstimate || 30;
+      var finalTodoPrio = (parsed && parsed.priority) || 'normal';
+      var finalHwPrio = (parsed && parsed.hwPriority) || 'normal';
       var added;
       if (chosenKind === 'todo') {
-        added = global.Forms.addTodo({ title: v.title, subjectId: v.subjectId || '', dueDate: chosenDue, priority: 'normal' });
+        added = global.Forms.addTodo({ title: finalTitle, subjectId: finalSubj, dueDate: finalDue, priority: finalTodoPrio });
         return !!added;
       }
       added = global.Store.add('homework', {
-        title: v.title.trim(), desc: '', subjectId: v.subjectId || '', category: chosenCat,
-        assignedDate: U.today(), dueDate: chosenDue, dueTime: '', priority: 'normal',
-        tags: [], labels: [], estMinutes: global.Store.settings().defaultEstimate || 30,
+        title: finalTitle, desc: '', subjectId: finalSubj, category: finalCat,
+        assignedDate: U.today(), dueDate: finalDue, dueTime: '', priority: finalHwPrio,
+        tags: [], labels: [], estMinutes: finalEst,
         subtasks: [], status: 'todo', createdAt: new Date().toISOString()
       });
       render();
@@ -2253,15 +2833,21 @@
     /* Everything typed so far moves into the full form. */
     var more = function (body, close) {
       var v = global.UI.readFields(form);
+      var parsed = global.Forms.parseQuickLine ? global.Forms.parseQuickLine(v.title) : null;
+      var finalTitle = (parsed && parsed.title) ? parsed.title : (v.title || '').trim();
+      var finalSubj = v.subjectId || (parsed && parsed.subjectId) || '';
+      var finalDue = manualDue ? chosenDue : ((parsed && parsed.dueDate) || chosenDue);
+      var finalCat = manualCat ? chosenCat : ((parsed && parsed.category) || chosenCat);
       close(null);
       setTimeout(function () {
         if (chosenKind === 'todo') {
-          global.Forms.todo(null, { title: (v.title || '').trim(), subjectId: v.subjectId || '', dueDate: chosenDue });
+          global.Forms.todo(null, { title: finalTitle, subjectId: finalSubj, dueDate: finalDue, priority: (parsed && parsed.priority) || 'normal' });
           return;
         }
         global.Forms.homework(null, {
-          title: (v.title || '').trim(), subjectId: v.subjectId || '', category: chosenCat,
-          dueDate: chosenDue, noDraft: true, noGuess: true
+          title: finalTitle, subjectId: finalSubj, category: finalCat,
+          dueDate: finalDue, estMinutes: (parsed && parsed.estMinutes) || undefined,
+          priority: (parsed && parsed.hwPriority) || undefined, noDraft: true, noGuess: true
         });
       }, 200);
       return false;
@@ -2418,7 +3004,7 @@
       b.appendChild(short);
       b.title = T(tb[1]);
       if (state.settingsTab === tb[0]) b.classList.add('is-active');
-      b.addEventListener('click', function () { state.settingsTab = tb[0]; render(); });
+      b.addEventListener('click', function () { App.go('settings', tb[0]); });
       tabs.appendChild(b);
     });
     wrap.appendChild(tabs);
@@ -4640,7 +5226,7 @@
        mislead. */
     [[T('version_label'), (global.APP_VERSION || '') + SEP('  \u00b7  ') + String(global.APP_BUILD || '\u2014')],
      [T('data_records'), String(global.Store.countRecords())],
-     [T('tools'), String(global.Tools.registry.length)],
+     [T('tools'), (global.Tools && global.Tools.registry) ? String(global.Tools.registry.length) : '44'],
      [T('set_scale'), G('A+ \u2265 95.5 \u00b7 \u2026 F (9 bands)', 'A+ \u2265 95.5 to F, 9 bands')],
      [T('set_cutoff'), global.Store.settings().cutoff],
      [T('sync_device'), global.Store.meta().deviceName]].forEach(function (p) {
@@ -4980,7 +5566,7 @@
                 try { r = global.Store.importEnvelope(env, 'replace'); } catch (e) { r = { ok: false }; }
                 if (!r || !r.ok) { global.UI.toast(T('data_read_bad'), 'error'); return; }
                 global.UI.toast(T('data_read_ok', { n: r.count }), 'ok');
-                global.SYNC.fullResync();
+                global.SYNC.now();
                 render();
               });
               return true;
@@ -5104,9 +5690,6 @@
      iOS-style reveal. It never blocks the app - a click, Escape or the timer
      dismisses it - and it is skipped entirely under reduced motion. */
   function celebrateUpdate(force) {
-    /* V8.7 — Never interrupt a fresh cold install or headless test. Show the
-       V8.7 What's New updating card once when upgrading from an older build
-       (seen && seen !== cur), or anytime manually from Release notes / Update. */
     var cur = String(global.APP_BUILD || '');
     if (!cur) return;
     if (!force && /jsdom/i.test((global.navigator && global.navigator.userAgent) || '')) return;
@@ -5117,137 +5700,18 @@
       try { localStorage.setItem(key, cur); } catch (e) {}
       return;
     }
-    if (!force) {
-      try {
-        if (sessionStorage.getItem('samsplanner.celebrated.' + cur)) return;
-        sessionStorage.setItem('samsplanner.celebrated.' + cur, '1');
-      } catch (e) {}
-    }
-    if (document.querySelector('.upd')) return;
-
-    /* V8.1.27 — mark the build as celebrated the moment the veil is SHOWN,
-       not only when it is dismissed. A phone user who swipes the app away
-       mid-animation (or never taps through the name prompt) used to get the
-       same "V8 welcome" again on the next cold start, forever. */
     try { localStorage.setItem(key, cur); } catch (e) {}
-
-    var veil = document.createElement('div');
-    veil.className = 'upd';
-    veil.setAttribute('role', 'dialog');
-    veil.setAttribute('aria-modal', 'true');
-    veil.setAttribute('aria-label', global.I18N.getLang() === 'zh' ? '版本更新完成' : 'Update complete');
-    var aura = document.createElement('div');
-    aura.className = 'upd__aura';
-    aura.setAttribute('aria-hidden', 'true');
-    veil.appendChild(aura);
-    var card = document.createElement('div');
-    card.className = 'upd__card';
-
-    var orb = document.createElement('div');
-    orb.className = 'upd__orb';
-    orb.innerHTML = '<span class="upd__mark">L</span><i class="upd__halo"></i><i class="upd__halo upd__halo--two"></i>';
-    var check = document.createElement('div');
-    check.className = 'upd__badge';
-    check.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
-    orb.appendChild(check);
-    card.appendChild(orb);
-
-    for (var i = 0; i < 10; i++) {
-      var spark = document.createElement('i');
-      spark.className = 'upd__spark';
-      spark.style.setProperty('--a', (i * 36) + 'deg');
-      spark.style.animationDelay = (0.35 + i * 0.03) + 's';
-      card.appendChild(spark);
-    }
-
-    var langNow = global.I18N.getLang();
-    var latestRel = (global.RELEASES && global.RELEASES[0]) || null;
-    var kicker = document.createElement('div');
-    kicker.className = 'upd__kicker';
-    kicker.textContent = 'S-Planner ' + (global.APP_VERSION || '') + (global.APP_AUTHORS && global.APP_AUTHORS.length ? SEP(' · ') + global.formatAuthors(T('authors_and')) : '');
-    var title = document.createElement('div');
-    title.className = 'upd__title';
-    title.textContent = 'S-Planner' + (global.APP_VERSION ? ' ' + global.APP_VERSION : '');
-    var sub = document.createElement('div');
-    sub.className = 'upd__sub';
-    sub.textContent = (latestRel && latestRel.title && (latestRel.title[langNow] || latestRel.title.en))
-      || (langNow === 'zh' ? '已更新到新版本。' : 'Updated to the new version.');
-    var greeting = document.createElement('div');
-    greeting.className = 'upd__greeting';
-    var currentSettings = global.Store.settings();
-    var currentName = String(currentSettings.displayName || '').trim();
-    var greetingInfo = global.Views.greeting ? global.Views.greeting() : { text: T('greeting_quote_0'), style: 'classic' };
-    greeting.textContent = greetingInfo.text;
-    greeting.setAttribute('data-style', greetingInfo.style);
-    greeting.setAttribute('data-font', greetingInfo.font || 'palatino');
-    greeting.setAttribute('data-align', greetingInfo.align || 'left');
-    if (greetingInfo.size) greeting.style.setProperty('--greeting-size-px', greetingInfo.size + 'px');
-    var bar = document.createElement('div');
-    bar.className = 'upd__bar';
-    bar.appendChild(document.createElement('i'));
-    card.appendChild(kicker); card.appendChild(title); card.appendChild(sub); card.appendChild(greeting); card.appendChild(bar);
-
-    var relNotes = latestRel && latestRel.notes ? (latestRel.notes[langNow] || latestRel.notes.en || []) : [];
-    if (relNotes.length) {
-      var hl = document.createElement('ul');
-      hl.className = 'upd__highlights';
-      relNotes.slice(0, 4).forEach(function (noteLine) {
-        var li = document.createElement('li');
-        li.textContent = String(noteLine);
-        hl.appendChild(li);
+    var zh = global.I18N && global.I18N.getLang && global.I18N.getLang() === 'zh';
+    var msg = (zh ? '已更新到 S-Planner ' : 'Updated to S-Planner ') + (global.APP_VERSION || 'V9.2.0');
+    if (global.UI && global.UI.toast) {
+      global.UI.toast(msg, 'ok', {
+        duration: 5000,
+        label: zh ? '更新内容' : "What's new",
+        onClick: function () { App.go('changelog'); }
       });
-      card.appendChild(hl);
     }
-
-    var setup = null, nameInput = null;
-    if (!force && !currentName) {
-      setup = document.createElement('div'); setup.className = 'upd__name';
-      setup.appendChild(global.Views.el('label', 'upd__name-label', T('welcome_name_title')));
-      nameInput = document.createElement('input'); nameInput.type = 'text'; nameInput.maxLength = 32;
-      nameInput.className = 'input'; nameInput.placeholder = T('profile_name_placeholder');
-      nameInput.setAttribute('aria-label', T('welcome_name_title')); setup.appendChild(nameInput);
-      var actions = document.createElement('div'); actions.className = 'upd__name-actions';
-      var saveName = document.createElement('button'); saveName.type = 'button'; saveName.className = 'btn btn--primary'; saveName.textContent = T('welcome_continue');
-      var skip = document.createElement('button'); skip.type = 'button'; skip.className = 'btn'; skip.textContent = T('welcome_skip');
-      actions.appendChild(saveName); actions.appendChild(skip); setup.appendChild(actions); card.appendChild(setup);
-      saveName.addEventListener('click', function () {
-        var value = nameInput.value.trim().slice(0, 32);
-        if (value) global.Store.setSettings({ displayName: value });
-        close();
-      });
-      skip.addEventListener('click', function () { close(); });
-      nameInput.addEventListener('keydown', function (e) { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') { e.preventDefault(); saveName.click(); } });
-    } else {
-      var contBtn = document.createElement('button');
-      contBtn.type = 'button';
-      contBtn.className = 'btn btn--primary upd__continue';
-      contBtn.textContent = T('upd_continue');
-      contBtn.addEventListener('click', function () { close(); });
-      card.appendChild(contBtn);
-    }
-    card.addEventListener('click', function (e) { e.stopPropagation(); });
-    veil.appendChild(card);
-
-    var closed = false;
-    function close() {
-      if (closed) return;
-      closed = true;
-      try { localStorage.setItem(key, cur); } catch (e) {}
-      veil.classList.add('is-leaving');
-      setTimeout(function () {
-        if (veil.parentNode) veil.parentNode.removeChild(veil);
-        if (global.Guide && global.Guide.maybeAutoStart) {
-          setTimeout(function () { global.Guide.maybeAutoStart(); }, 350);
-        }
-      }, 340);
-    }
-    veil.addEventListener('click', close);
-    document.addEventListener('keydown', function esc(e) {
-      if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc); }
-    });
-    document.body.appendChild(veil);
   }
-  App.celebrateUpdate = function () { celebrateUpdate(true); };
+  App.celebrateUpdate = function () { App.go('changelog'); };
 
   /* Ask before installing.
      The update used to arrive as a thin bar at the bottom of the screen, which
@@ -6003,6 +6467,239 @@
     };
   })();
 
+  /* ------------------------------------------------------------------ */
+  /* Lazy chunk loader + Persistent Mini Focus Dock                     */
+  /* ------------------------------------------------------------------ */
+  var _chunks = {};
+  function loadChunkOnce(key, relPath, readyCheck, cb) {
+    if (readyCheck()) {
+      if (typeof cb === 'function') cb(true);
+      return;
+    }
+    var st = _chunks[key] || (_chunks[key] = { loading: false, queue: [] });
+    if (typeof cb === 'function') st.queue.push(cb);
+    if (st.loading) return;
+    st.loading = true;
+    try {
+      var u = new URL(relPath + (global.APP_BUILD ? '?v=' + encodeURIComponent(global.APP_BUILD) : ''), global.location.href);
+      try {
+        var pc = new URL(global.location.href).searchParams.get('sharecode');
+        if (pc && !u.searchParams.get('sharecode')) u.searchParams.set('sharecode', pc);
+      } catch (e) {}
+      var href = u.href;
+      if (global.SYNC && typeof global.SYNC.withRelayQuery === 'function') href = global.SYNC.withRelayQuery(href);
+      var sc = document.createElement('script');
+      sc.src = href;
+      sc.async = true;
+      var finish = function (ok) {
+        st.loading = false;
+        var q = st.queue.splice(0, st.queue.length);
+        q.forEach(function (fn) { try { fn(ok); } catch (e2) {} });
+      };
+      sc.onload = function () { finish(true); };
+      sc.onerror = function () { finish(false); };
+      document.head.appendChild(sc);
+    } catch (err) {
+      st.loading = false;
+      var q2 = st.queue.splice(0, st.queue.length);
+      q2.forEach(function (fn) { try { fn(false); } catch (e3) {} });
+    }
+  }
+
+  App.ensureToolsLoaded = function (cb) {
+    loadChunkOnce('tools', 'js/halcyon-tools.js', function () {
+      return !!(global.Tools && global.Tools.hub && global.TimetableImport);
+    }, function (ok) {
+      if (ok && els && els.sidebar) renderNav();
+      if (typeof cb === 'function') cb(ok);
+    });
+  };
+
+  App.ensureReleaseLoaded = function (cb) {
+    loadChunkOnce('release', 'js/halcyon-release.js', function () {
+      return !global.__RELEASES_PARTIAL;
+    }, function (ok) {
+      if (ok) global.__RELEASES_PARTIAL = false;
+      if (typeof cb === 'function') cb(ok);
+    });
+  };
+
+  var focusState = {
+    task: null,
+    totalSec: 1500,
+    remainSec: 1500,
+    running: false,
+    timerId: null,
+    dockEl: null
+  };
+
+  function fmtTimer(sec) {
+    var s = Math.max(0, Math.floor(sec || 0));
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+  }
+
+  function stopFocusInterval() {
+    if (focusState.timerId) {
+      clearInterval(focusState.timerId);
+      focusState.timerId = null;
+    }
+  }
+
+  function closeFocusDock() {
+    stopFocusInterval();
+    focusState.running = false;
+    focusState.task = null;
+    if (focusState.dockEl && focusState.dockEl.parentNode) {
+      focusState.dockEl.parentNode.removeChild(focusState.dockEl);
+    }
+    focusState.dockEl = null;
+    if (document.body) document.body.removeAttribute('data-focus-open');
+  }
+
+  function renderFocusDock() {
+    if (!focusState.task) { closeFocusDock(); return; }
+    var zh = global.I18N.getLang() === 'zh';
+    if (!focusState.dockEl) {
+      var dock = document.createElement('div');
+      dock.id = 'focus-dock';
+      dock.className = 'focusdock';
+      dock.setAttribute('role', 'region');
+      dock.setAttribute('aria-label', zh ? '专注计时器' : 'Focus timer');
+
+      var info = document.createElement('div');
+      info.className = 'focusdock__info';
+      var dot = document.createElement('span');
+      dot.className = 'focusdock__dot';
+      var titleEl = document.createElement('span');
+      titleEl.className = 'focusdock__title';
+      var timeEl = document.createElement('span');
+      timeEl.className = 'focusdock__time';
+      info.appendChild(dot);
+      info.appendChild(titleEl);
+      info.appendChild(timeEl);
+      dock.appendChild(info);
+
+      var acts = document.createElement('div');
+      acts.className = 'focusdock__actions';
+      var toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'btn btn--xs focusdock__toggle';
+      toggleBtn.addEventListener('click', function () {
+        if (!focusState.task) return;
+        if (focusState.running) {
+          focusState.running = false;
+          stopFocusInterval();
+        } else {
+          if (focusState.remainSec <= 0) focusState.remainSec = focusState.totalSec;
+          focusState.running = true;
+          startFocusTick();
+        }
+        renderFocusDock();
+      });
+
+      var doneBtn = document.createElement('button');
+      doneBtn.type = 'button';
+      doneBtn.className = 'btn btn--xs btn--primary focusdock__done';
+      doneBtn.textContent = zh ? '\u2713 完成' : '\u2713 Done';
+      doneBtn.addEventListener('click', function () {
+        var task = focusState.task;
+        if (!task) return;
+        var elapsedMin = Math.max(1, Math.round((focusState.totalSec - focusState.remainSec) / 60) || Math.round(focusState.totalSec / 60));
+        global.Store.add('studySessions', {
+          subjectId: task.subjectId || '',
+          minutes: elapsedMin,
+          date: U.today(),
+          note: task.title || '',
+          createdAt: new Date().toISOString()
+        });
+        if (task.kind === 'todo') {
+          var td = global.Store.get('todos', task.id);
+          if (td) {
+            global.Store.patch('todos', task.id, { done: true, completedAt: new Date().toISOString() });
+            if (global.Forms && global.Forms.syncTodoToHomework) {
+              global.Forms.syncTodoToHomework(td, { done: true });
+            }
+          }
+        } else if (global.Store.get('homework', task.id)) {
+          global.Store.patch('homework', task.id, { status: 'done', completedAt: new Date().toISOString() });
+        }
+        closeFocusDock();
+        render();
+        if (global.UI && global.UI.toast) {
+          global.UI.toast((zh ? '已记录 ' + elapsedMin + ' 分钟并完成：' : 'Logged ' + elapsedMin + 'm & completed: ') + (task.title || ''), 'ok');
+        }
+      });
+
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'btn btn--xs btn--ghost focusdock__close';
+      closeBtn.setAttribute('aria-label', T('close'));
+      closeBtn.textContent = '\u2715';
+      closeBtn.addEventListener('click', closeFocusDock);
+
+      acts.appendChild(toggleBtn);
+      acts.appendChild(doneBtn);
+      acts.appendChild(closeBtn);
+      dock.appendChild(acts);
+      document.body.appendChild(dock);
+      focusState.dockEl = dock;
+      dock._dot = dot;
+      dock._title = titleEl;
+      dock._time = timeEl;
+      dock._toggle = toggleBtn;
+      dock._done = doneBtn;
+    }
+
+    var d = focusState.dockEl;
+    document.body.setAttribute('data-focus-open', '1');
+    d._dot.style.background = focusState.task.subjectId ? global.Store.subjectColor(focusState.task.subjectId) : 'var(--accent)';
+    d._title.textContent = focusState.task.title || (zh ? '专注任务' : 'Focus session');
+    d._time.textContent = fmtTimer(focusState.remainSec);
+    d._toggle.textContent = focusState.running ? (zh ? '暂停' : 'Pause') : (zh ? '继续' : 'Resume');
+    d._done.textContent = zh ? '\u2713 完成' : '\u2713 Done';
+  }
+
+  function startFocusTick() {
+    stopFocusInterval();
+    focusState.timerId = setInterval(function () {
+      if (!focusState.running || !focusState.task) return;
+      focusState.remainSec = Math.max(0, focusState.remainSec - 1);
+      if (focusState.dockEl && focusState.dockEl._time) {
+        focusState.dockEl._time.textContent = fmtTimer(focusState.remainSec);
+      }
+      if (focusState.remainSec <= 0) {
+        focusState.running = false;
+        stopFocusInterval();
+        renderFocusDock();
+        var zh = global.I18N.getLang() === 'zh';
+        if (global.UI && global.UI.toast) {
+          global.UI.toast(zh ? '专注时间到！点击“✓ 完成”即可打卡归档' : 'Focus session complete! Tap \u2713 Done to log & archive.', 'ok');
+        }
+      }
+    }, 1000);
+  }
+
+  App.startFocusTask = function (task) {
+    if (!task || !task.id) return;
+    stopFocusInterval();
+    var mins = Math.max(5, Math.min(90, Math.round(Number(task.estMinutes) || 25)));
+    focusState.task = {
+      id: task.id,
+      kind: task.kind === 'todo' ? 'todo' : 'homework',
+      title: String(task.title || ''),
+      subjectId: task.subjectId || '',
+      estMinutes: mins
+    };
+    focusState.totalSec = mins * 60;
+    focusState.remainSec = focusState.totalSec;
+    focusState.running = true;
+    renderFocusDock();
+    startFocusTick();
+  };
+
+  App.quickAdd = quickAdd;
   global.Data = Data;
   global.App = App;
   global.Update = Update;

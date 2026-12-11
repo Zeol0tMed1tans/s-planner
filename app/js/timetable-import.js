@@ -396,8 +396,8 @@
               });
             }), f = 1 === m.length ? m[0] : null;
             m.length > 1 && p.appendChild(new Option(i("Choose a course…", "请选择具体课程…"), "")), 
-            n.forEach(function(e) {
-              p.appendChild(new Option(e.name + (e.nameZh ? " / " + e.nameZh : "") + (e.code ? global.I18N.sep(" · ") + e.code : ""), e.id));
+            n.forEach(function(sub) {
+              p.appendChild(new Option(sub.name + (sub.nameZh ? " / " + sub.nameZh : "") + (sub.code ? e.I18N.sep(" · ") + sub.code : ""), sub.id));
             }), l.checked = !!f, s.checked = !f, p.value = f ? f.id : "", p.disabled = !f;
             var v = document.createElement("input");
             v.className = "input", v.type = "text", v.maxLength = 60, v.placeholder = i("Course code for a new subject (needed to distinguish same-name sections)", "新科目课程代码（区分同名班级时填写）");
@@ -411,7 +411,7 @@
             }), l.addEventListener("change", function() {
               p.disabled = !l.checked;
             }), s.addEventListener("change", function() {
-              p.disabled = l.checked;
+              p.disabled = !l.checked;
             }), a.appendChild(d), a.appendChild(p), a.appendChild(v), a.appendChild(_), a.appendChild(g), 
             N.appendChild(a), N._maps[e] = {
               mode: function() {

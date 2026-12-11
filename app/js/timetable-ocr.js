@@ -385,18 +385,23 @@
   }
 
   async function recogniseCanvas(canvas, progress, probe) {
-    var worker = await loadEngine(progress);
-    var hLines = horizontalRules(canvas), vLines = verticalRules(canvas, hLines);
-    var readingCanvas = withoutPrintedRules(canvas, hLines, vLines);
-    var page = await runPass(worker, readingCanvas, canvas, hLines, vLines, 11);
-    /* Adaptive PSM 6 fallback when dense/shaded timetables yield low confidence or sparse cells */
-    var expectedMin = hLines.length >= 4 && vLines.length >= 4 ? Math.max(4, Math.floor((hLines.length - 1) * 1.5)) : 4;
-    if (!probe && (page.confidence < 66 || page.rows.length < expectedMin)) {
-      if (progress) progress({ status: 'refining dense table layout', progress: 0.78 });
-      var alt = await runPass(worker, readingCanvas, canvas, hLines, vLines, 6);
-      if (passQuality(alt) > passQuality(page)) page = alt;
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+    try {
+      var worker = await loadEngine(progress);
+      var hLines = horizontalRules(canvas), vLines = verticalRules(canvas, hLines);
+      var readingCanvas = withoutPrintedRules(canvas, hLines, vLines);
+      var page = await runPass(worker, readingCanvas, canvas, hLines, vLines, 11);
+      /* Adaptive PSM 6 fallback when dense/shaded timetables yield low confidence or sparse cells */
+      var expectedMin = hLines.length >= 4 && vLines.length >= 4 ? Math.max(4, Math.floor((hLines.length - 1) * 1.5)) : 4;
+      if (!probe && (page.confidence < 66 || page.rows.length < expectedMin)) {
+        if (progress) progress({ status: 'refining dense table layout', progress: 0.78 });
+        var alt = await runPass(worker, readingCanvas, canvas, hLines, vLines, 6);
+        if (passQuality(alt) > passQuality(page)) page = alt;
+      }
+      return page;
+    } finally {
+      releaseLater();
     }
-    return page;
   }
 
   function orientationQuality(page) {

@@ -351,7 +351,6 @@
 
         var dl = el('button', 'btn btn--sm btn--primary');
         dl.type = 'button';
-        dl.setAttribute('aria-label', T('xfer_download') + ' ' + f.name);
         dl.appendChild(global.UI.icon('download', 14));
         dl.appendChild(el('span', 'btn__label', ' ' + T('xfer_download')));
         dl.addEventListener('click', function () { saveBlob(f); });

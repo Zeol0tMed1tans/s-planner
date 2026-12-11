@@ -531,10 +531,16 @@ function evictIfNeeded() {
   idle.sort(function (a, b) { return a.touched - b.touched; });
   var need = rooms.size - MAX_ROOMS;
   for (var i = 0; i < idle.length && need > 0; i++) {
-    /* Only rooms that have been quiet for a while: evicting a room someone is
-       actively editing would cost a reload for no benefit. */
+    /* Only rooms that have been quiet for a while and have no active disk write:
+       evicting a room someone is actively writing would lose pending state. */
     if (now - idle[i].touched < 5000 && rooms.size <= MAX_ROOMS * 1.25) break;
-    rooms.delete(idle[i].code);
+    (function (code, r) {
+      Promise.resolve(r.pending).catch(function () {}).then(function () {
+        if (r.clients.size === 0 && rooms.get(code) === r && Date.now() - r.touched >= 5000) {
+          rooms.delete(code);
+        }
+      });
+    })(idle[i].code, rooms.get(idle[i].code));
     need--;
   }
 }
@@ -617,7 +623,7 @@ function commitRoomRows(room, rows) {
       if (!room.byKey[k] && !seen[k]) { seen[k] = 1; incomingNew++; }
     });
     if (liveNow + incomingNew > MAX_LIVE_ROWS) {
-      var full = new Error('room is full'); full.syncStatus = 413; full.limit = MAX_LIVE_ROWS;
+      var full = new Error('room is full'); full.syncStatus = 507; full.limit = MAX_LIVE_ROWS;
       return Promise.reject(full);
     }
     rows.forEach(function (r) {
@@ -772,7 +778,9 @@ function compressed(key, buf, enc) {
 }
 
 function serveStatic(req, res, pathname) {
-  var rel = decodeURIComponent(pathname);
+  var rel;
+  try { rel = decodeURIComponent(pathname); }
+  catch (e) { return send(res, 400, 'Bad request', { 'Content-Type': 'text/plain; charset=utf-8' }); }
   if (rel === '/' || rel === '') rel = '/index.html';
 
   /* Retired experiment assets. The files are gone from the source tree, but a
@@ -788,9 +796,11 @@ function serveStatic(req, res, pathname) {
   var fastShell = path.join(APP_DIR, 'backup.html');
   var effectiveRel = (!rawMode && (rel === '/index.html') && fs.existsSync(fastShell)) ? '/backup.html' : rel;
 
-  /* Never allow escaping the app directory. */
+  /* Never allow escaping the app directory (require path separator after APP_DIR). */
   var target = path.normalize(path.join(APP_DIR, effectiveRel));
-  if (target.indexOf(APP_DIR) !== 0) return send(res, 403, 'Forbidden', { 'Content-Type': 'text/plain' });
+  if (target !== APP_DIR && target.indexOf(APP_DIR + path.sep) !== 0) {
+    return send(res, 403, 'Forbidden', { 'Content-Type': 'text/plain' });
+  }
 
   fs.stat(target, function (err, st) {
     if (err || !st.isFile()) {
@@ -1087,8 +1097,9 @@ function handleFiles(req, res, parsed) {
     var fp = path.join(dir, id + '.bin');
     if (!fs.existsSync(fp)) return sendJson(res, 404, { ok: false, error: 'missing' }, CORS);
     var ascii = rec.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+    var safeType = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(String(rec.type || '')) ? rec.type : 'application/octet-stream';
     var h = {
-      'Content-Type': rec.type || 'application/octet-stream',
+      'Content-Type': safeType,
       'Content-Length': String(rec.size),
       'Content-Disposition': 'attachment; filename="' + ascii + '"; filename*=UTF-8\'\'' +
         encodeURIComponent(rec.name),
@@ -1098,14 +1109,20 @@ function handleFiles(req, res, parsed) {
          sandboxed response cannot run script on our origin. */
       'Content-Security-Policy': 'sandbox'
     };
+    var rs = fs.createReadStream(fp);
+    rs.on('error', function () {
+      if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'read failed' }, CORS);
+      else try { res.destroy(); } catch (e) {}
+    });
     res.writeHead(200, h);
-    return fs.createReadStream(fp).pipe(res);
+    return rs.pipe(res);
   }
 
   /* ---- upload ------------------------------------------------------ */
   if (p === '/api/files/upload' && req.method === 'POST') {
     var name = cleanName(q.name);
-    var type = String(q.type || 'application/octet-stream').slice(0, 120);
+    var rawType = String(q.type || 'application/octet-stream').slice(0, 120);
+    var type = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(rawType) ? rawType : 'application/octet-stream';
     var idx2 = readFileIndex(dir);
     var used = usedBytes(idx2);
     var declared = Number(req.headers['content-length'] || 0);
@@ -1127,6 +1144,7 @@ function handleFiles(req, res, parsed) {
 
     var size = 0, finished = false;
     var ws = fs.createWriteStream(tmp);
+    ws.on('error', function () { bail(500, { ok: false, error: 'disk write failed' }); });
 
     function bail(status, obj) {
       if (finished) return;
@@ -1397,7 +1415,7 @@ function handleApi(req, res, parsed) {
     /* `reset` is the honest answer to "your position is older than my
        history". A client that sees it re-seeds rather than assuming it has
        seen everything. */
-    var reset = since > room.seq || since < room.minSeq - 1;
+    var reset = since > room.seq || (since > 0 && since < room.minSeq - 1);
     /* A page cursor is the last row actually returned, not the end of the room.
        Otherwise a client with more than `limit` records skips the remaining
        pages forever. `hasMore` makes continuation explicit for newer clients;
@@ -1432,7 +1450,7 @@ function handleApi(req, res, parsed) {
     }, 20000);
 
     var bye = function () { clearInterval(beat); room2.clients.delete(res); };
-    req.on('close', bye);
+    res.on('close', bye);
     req.on('error', bye);
     res.on('error', bye);
     return;
@@ -1470,7 +1488,7 @@ var server = http.createServer(function (req, res) {
       res.on('finish', release);
     }
     try { handleApi(req, res, parsed); }
-    catch (e) { sendJson(res, 500, { ok: false, error: 'internal' }, CORS); }
+    catch (e) { if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'internal' }, CORS); }
     return;
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
@@ -1544,8 +1562,12 @@ var sweeper = setInterval(function () {
   rooms.forEach(function (room, code) {
     if (room.clients.size > 0) return;
     if (now - room.touched < ROOM_IDLE_MS) return;
-    /* Wait for any queued append before letting go of the object. */
-    room.pending.then(function () { rooms.delete(code); });
+    /* Wait for any queued append and re-check activity before letting go. */
+    Promise.resolve(room.pending).catch(function () {}).then(function () {
+      if (room.clients.size === 0 && rooms.get(code) === room && Date.now() - room.touched >= ROOM_IDLE_MS) {
+        rooms.delete(code);
+      }
+    });
   });
   if (rate.size > 2000) {
     rate.forEach(function (e, ip) { if (now - e.t > RATE_WINDOW) rate.delete(ip); });

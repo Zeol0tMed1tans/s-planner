@@ -14,7 +14,7 @@
    new icon. Activate deletes every cache whose name is not the current pair, so
    the bump is what forces a clean re-precache instead of relying on the
    network-first path to refresh each file one by one. */
-var VERSION = 'sp-v910-20261211128';
+var VERSION = 'sp-v920-20261211127';
 var SHELL_CACHE = VERSION + '-shell';
 var RUNTIME_CACHE = VERSION + '-runtime';
 var IN_FLIGHT = {};
@@ -179,6 +179,8 @@ var SHELL = [
   'css/gnome.min.css',
   'js/build.js',
   'js/halcyon-bundle.js',
+  'js/halcyon-tools.js',
+  'js/halcyon-release.js',
   'folio/folio-bundle.js',
   'js/release.js',
   'js/i18n.js',
@@ -266,7 +268,12 @@ self.addEventListener('install', function (event) {
            own warm-up. */
         var stamp = '';
         refs.some(function (r) { stamp = buildOf(r); return !!stamp; });
-        if (stamp) refs.push('folio/folio-bundle.js?v=' + encodeURIComponent(stamp));
+        if (stamp) {
+          refs.push('css/gnome.min.css?v=' + encodeURIComponent(stamp));
+          refs.push('folio/folio-bundle.js?v=' + encodeURIComponent(stamp));
+          refs.push('folio/galaxy.html');
+          refs.push('folio/galaxy-engine.js');
+        }
         var rest = SHELL.filter(function (rel) {
           return rel === 'manifest.webmanifest' || /^icons\//.test(rel);
         });
@@ -364,15 +371,16 @@ self.addEventListener('fetch', function (event) {
         });
       };
       var network = fetch(accessRequest(req)).then(function (res) {
+        var clean = cleanResponse(res);
         /* Never store an error page as the offline copy of a document. */
-        if (res && res.ok) {
-          var copy = res.clone();
+        if (clean && clean.ok) {
+          var copy = clean.clone();
           caches.open(SHELL_CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
-          return res;
+          return clean;
         }
         /* A 5xx or 404 while the host is deploying: the cached copy is better
            than the error page. Without one, show what the server sent. */
-        return cachedDoc().then(function (hit) { return hit || res; }, function () { return res; });
+        return cachedDoc().then(function (hit) { return hit || clean; }, function () { return clean; });
       });
       event.respondWith(new Promise(function (resolve) {
         var settled = false;
@@ -395,11 +403,16 @@ self.addEventListener('fetch', function (event) {
     if (url.searchParams.has('u')) {
       event.respondWith(
         fetch(accessRequest(req), { cache: 'no-store' }).then(function (res) {
-          if (validResponse(res, 'html')) {
-            var copy = res.clone();
-            caches.open(SHELL_CACHE).then(function (c) { c.put('index.html', copy); }).catch(function () {});
+          var clean = cleanResponse(res);
+          if (validResponse(clean, 'html')) {
+            var copy = clean.clone();
+            copy.clone().text().then(function (html) {
+              if (html.indexOf('2026-12-11.127') !== -1) {
+                caches.open(SHELL_CACHE).then(function (c) { c.put('index.html', copy); }).catch(function () {});
+              }
+            }).catch(function () {});
           }
-          return res;
+          return clean;
         }).catch(function () {
           return caches.open(SHELL_CACHE).then(function (c) { return c.match('index.html'); })
             .then(function (hit) { return hit || offlinePage(); });
@@ -407,30 +420,42 @@ self.addEventListener('fetch', function (event) {
       );
       return;
     }
-    event.respondWith(
-      caches.open(SHELL_CACHE).then(function (cache) {
-        return cache.match('index.html').then(function (hit) {
-          if (hit) return hit;
-          return fetch(accessRequest(req), { cache: 'no-cache' }).then(function (res) {
-            if (res && res.ok) {
-              var copy = res.clone();
-              cache.put('index.html', copy).catch(function () {});
+    /* Network-first for root navigation with a fast 1.8s timeout fallback to
+       the current SHELL_CACHE so mobile PWAs never revert to or get trapped on
+       an ancient cached shell when online, while staying instant offline. */
+    var rootFallback = function () {
+      return caches.open(SHELL_CACHE).then(function (cache) {
+        return cache.match('index.html');
+      }).then(function (hit) {
+        return hit || matchCurrent(req).then(function (h) { return h || matchCurrent('index.html'); });
+      }).then(function (hit) {
+        return hit || offlinePage();
+      });
+    };
+    event.respondWith(new Promise(function (resolve) {
+      var settled = false;
+      var slow = setTimeout(function () {
+        caches.open(SHELL_CACHE).then(function (c) { return c.match('index.html'); }).then(function (hit) {
+          if (!settled && hit && validResponse(hit, 'html')) { settled = true; resolve(hit); }
+        }).catch(function () {});
+      }, 1800);
+      fetch(accessRequest(req), { cache: 'no-cache' }).then(function (res) {
+        var clean = cleanResponse(res);
+        if (validResponse(clean, 'html')) {
+          var copy = clean.clone();
+          copy.clone().text().then(function (html) {
+            if (html.indexOf('2026-12-11.127') !== -1) {
+              caches.open(SHELL_CACHE).then(function (c) { c.put('index.html', copy); }).catch(function () {});
             }
-            return res;
-          });
-        });
+          }).catch(function () {});
+          if (!settled) { settled = true; clearTimeout(slow); resolve(clean); }
+        } else if (!settled) {
+          settled = true; clearTimeout(slow); rootFallback().then(resolve);
+        }
       }).catch(function () {
-        return matchCurrent(req).then(function (hit) {
-          return hit || matchCurrent('index.html');
-        }).then(function (hit) {
-          return hit || matchCurrent('./');
-        }).then(function (hit) {
-          /* The one case that used to be fatal: nothing cached, no network.
-             Give the user the offline page, never a null response. */
-          return hit || offlinePage();
-        });
-      })
-    );
+        if (!settled) { settled = true; clearTimeout(slow); rootFallback().then(resolve); }
+      });
+    }));
     return;
   }
 
@@ -533,7 +558,7 @@ self.addEventListener('fetch', function (event) {
           caches.open(RUNTIME_CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
         }
         return res;
-      }).catch(function () { return hit; });
+      }).catch(function () { return hit || offlineAsset(); });
       return hit || network;
     })
   );

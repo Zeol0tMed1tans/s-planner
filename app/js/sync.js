@@ -337,7 +337,7 @@
   }
 
   function mergeRows(rows) {
-    var changed = false;
+    var changedCols = {};
     rows.forEach(function (r) {
       if (!r || !r.collection || !r.record_id) return;
       /* V7: Folio records are first-class Store collections. Notes, reviews,
@@ -347,12 +347,13 @@
       rec._rev = Number(r.rev) || 0;
       rec._del = !!r.deleted;
       rec._dirty = false;
-      if (Store.applyRemote(r.collection, r.record_id, rec)) changed = true;
+      if (Store.applyRemote(r.collection, r.record_id, rec)) changedCols[r.collection] = 1;
     });
+    var cols = Object.keys(changedCols);
     /* No automatic subject merge after a pull: same-named subjects can be
        separate sections, and only Store.mergeSubjects (user-confirmed) moves
        references with a tombstone the other devices can follow. */
-    return changed;
+    return { changed: cols.length > 0, collections: cols };
   }
 
   function flush() {
@@ -443,7 +444,8 @@
         return { changed: false, truncated: true, hasMore: false };
       }
       var rows = res.rows || [];
-      var changed = mergeRows(rows);
+      var merged = mergeRows(rows);
+      var changed = merged.changed;
       var lastSeq = rows.length ? Number(rows[rows.length - 1].seq) || 0 : 0;
       var reported = Number(res.cursor);
       var next = isNaN(reported) ? Store.cursor() : reported;
@@ -459,7 +461,7 @@
       if (next > Store.cursor()) Store.setCursor(next);
       if (changed) {
         Store.flush();
-        Store.emit({ type: 'remote' });
+        Store.emit({ type: 'remote', collections: merged.collections });
       }
       return { changed: changed, truncated: false, hasMore: hasMore };
     });
@@ -734,6 +736,7 @@
         try { if (Store.dirty().length) cycle('sweep'); } catch (e) { /* ignore */ }
       }, 500);
     }
+    startSweeperGlobal = startSweeper;
 
     if (cfg) { launchBurst(); startSweeper(); }
 
@@ -747,16 +750,14 @@
       try { reconciled = localStorage.getItem(reconcileKey) === '1'; } catch (e) {}
       if (!reconciled) setTimeout(function () {
         if (!cfg || cfg.mode !== 'relay' || !activeCode()) return;
-        relayTransport.signIn(activeCode()).then(function (info) {
-          return reconcileRoom(info);
-        }).then(function () {
-          try { localStorage.setItem(reconcileKey, '1'); } catch (e) {}
+        cycle('stream-recovery').then(function (r) {
+          if (r && r.ok) try { localStorage.setItem(reconcileKey, '1'); } catch (e) {}
         }).catch(function () { /* retry on the next launch */ });
       }, 900);
     }
 
     Store.on(function (evt) {
-      if (evt && (evt.type === 'change' || evt.type === 'settings')) scheduleFlush();
+      if (evt && (evt.type === 'change' || evt.type === 'settings' || (evt.type === 'reload' && evt.reason !== 'wipe'))) scheduleFlush();
     });
 
     window.addEventListener('online', function () {
@@ -788,6 +789,7 @@
   /* Retired: never switch to the transport that loads remote code. */
   SYNC.configureCloud = function () { return false; };
 
+  var startSweeperGlobal = null;
   SYNC.configureRelay = function (relayUrl, code) {
     saveCfg({ mode: 'relay', relayUrl: relayUrl, code: code || '' });
     /* A code typed in Settings is a pairing too. Without saving it here,
@@ -797,6 +799,7 @@
     state.transport = 'relay';
     state.phase = 'idle';
     state.code = code || '';
+    if (startSweeperGlobal) startSweeperGlobal();
     emit();
     return true;
   };
@@ -1143,7 +1146,7 @@
       emit();
       return relayTransport.signIn(code).then(function (info) {
         Store.setCursor(0);
-        return reconcileRoom(info).then(function () {
+        return cycle('stream-recovery').then(function () {
           subscribeRelay();
           schedulePoll();
           return found.base;
@@ -1214,7 +1217,7 @@
           /* Always pull the room before offering local rows. Both populated and
              empty rooms use the same path; original revisions are preserved. */
           Store.setCursor(0);
-          return reconcileRoom(info);
+          return cycle('stream-recovery');
         }).then(function () {
           /* The subscription established above remains open; do not tear it
              down and recreate it after the upload, which would add another gap. */
