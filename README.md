@@ -1,92 +1,117 @@
-# S-Planner
+# S-Planner Horizon — V9.0.2
 
-MAIN Developer:SamJiang (most versions), V9.1.0 Developer: Allen, Special contributor: Henry
+**Author:** Sam Jiang (SamTheSmart)  
+**Build:** `2026-12-07.114`  
+**Service worker:** `sp-v902-114`
 
-A local-first study planner for high school: timetable, homework, grades and GPA, notes (Folio) and a set of study tools. It runs as a static PWA. Data lives in the browser (`localStorage`) and syncs between paired devices through a small relay.
+This directory is a full, standalone copy of the existing S-Planner deployment tree. The application files are copied unchanged; this README is the only added file. The Main and Backup source snapshots were verified byte-for-byte identical.
 
-Authors: see `js/authors.js` (up to four names; empty slots are hidden in the app).
+## What it does
 
-## Run it
+S-Planner is a local-first study planner with a browser application and a Node.js HTTP service. The service serves the web client and provides the real-time relay used to synchronize records between paired devices. The client includes Calendar, To-Do, Homework, Notes, subject management, timetable, grades and settings.
 
-Any static server works:
+## Repository directory map
 
-```bash
-npm run serve
+The archive expands directly to the repository root; keep these relative paths intact:
+
+```text
+.
+├── README.md                     Project overview, directory map, routes and run instructions
+├── server.js                     HTTP static host, sync relay, health/version and file APIs
+├── package.json                  Node metadata and the `npm start` script
+├── start.sh                      PORT/HOST setup and server launcher
+└── app/                          Complete browser application and static assets
+    ├── index.html                Source application shell
+    ├── backup.html               Optimized production shell served at `/`
+    ├── version.json              Release version/build metadata
+    ├── sw.js                     Offline cache and client update worker
+    ├── css/                      Application stylesheets
+    ├── folio/                    Notes, Galaxy/Three.js engine, fonts and artwork
+    │   └── vendor/three/          Local Three.js library and examples
+    ├── icons/                    App, PWA and browser icons
+    └── js/                       Application modules and local JavaScript assets
+        └── vendor/tesseract/     Local OCR engine, worker, WASM and language data
 ```
 
-Then open http://localhost:8080. Nothing needs to be built to run the committed files.
+Key files and directories:
 
-## Build
+- `app/` — all browser assets required at runtime; keep its internal paths unchanged.
+- `app/index.html` — source/unbundled shell; the server normally serves the optimized production shell at `/`.
+- `app/backup.html` — production shell used for `/` and `/index.html` when available.
+- `app/js/` — planner modules, sync client, local vendor modules and OCR assets.
+- `app/folio/` — Notes and Galaxy modules, artwork and the local Three.js runtime.
+- `server.js` — single-port host, version/health endpoints, sync relay and attachment/file endpoints.
+- `package.json` — Node project metadata and `npm start` entry.
+- `start.sh` — shell entry that sets host/port defaults, then starts `server.js`.
 
-The browser loads built files, so rebuild after changing anything in `js/`, `css/` or `folio/`.
+## GitHub browser upload (preserve routes)
 
-```bash
-npm install
+This package has **76 files**, so it uploads in **one batch** (GitHub's browser uploader takes at most 100 files per upload and 25 MiB per file; the largest file here is 3.8 MB).
+
+- Upload the contents of this folder (README.md, server.js, start.sh, package.json and the `app/` folder) to the repository root.
+- Files from the previous release that this one no longer uses (for example `app/folio/vendor/three/`) can stay in the repository. Nothing loads them.
+
+### Recommended: `main` plus a full `backup` branch
+
+1. In GitHub, open the **private** repository, create/select the `main` branch, and remain at the repository root.
+2. Choose **Add file → Upload files** and drag the batch's **contents** from File Explorer into the upload area. Do not upload the ZIP archive and do not upload the `Batch-XX` wrapper folder.
+3. Keep the `app/` directory hierarchy intact. Before each commit, inspect GitHub's file preview. Paths must begin with `app/...` for application files, while `README.md`, `server.js`, `package.json`, and `start.sh` belong at repository root. If the preview shows `Batch-XX/...` or flattened paths, cancel and correct the selection.
+4. Commit the batch to the `main` branch, always from repository root. The first batch includes the root `README.md`, so GitHub renders the project description at the top of the repository as soon as that batch is committed.
+5. When `main` is complete, use GitHub's branch control to create `backup` from `main`. This makes `backup` a second complete branch with every route/file intact, without uploading the same files again.
+
+Do **not** put half the batches on `main` and half on `backup`: branches are separate snapshots, so neither branch would contain the complete working project. If you instead need an independently uploaded backup, upload all six Backup batches to the `backup` branch. The Main and Backup source files are byte-for-byte identical.
+
+GitHub browser uploads support dropping files or folders. Always verify the shown destination paths before committing; the paths listed above are repository-root-relative (e.g. `app/folio/vendor/three/examples/jsm/...`).
+
+## HTTP routes
+
+### Application and status
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/` | Serve the application entry point. |
+| `GET` | `/index.html` | Serve the application entry point. |
+| `GET` | `/<asset-path>` | Serve files from `app/` (HTML, JavaScript, CSS, images, fonts and other bundled assets). |
+| `GET` | `/api/version` | Return the deployed version/build metadata used by client update checks. |
+| `GET` | `/api/health` | Return relay/service health. |
+| `GET` | `/api/sync/health` | Health-check alias for the sync relay. |
+| `GET` | `/?raw=1` | Serve the unbundled HTML shell for diagnostics/development. |
+
+### Device synchronization
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/sync/handshake` | Join or initialize a device in a sync room and retrieve its current cursor/device state. |
+| `POST` | `/api/sync/push` | Submit record changes and deletion tombstones. |
+| `GET` | `/api/sync/pull` | Retrieve room changes after a cursor. |
+| `GET` | `/api/sync/stream` | Open the Server-Sent Events stream for live change notifications. |
+| `POST` | `/api/sync/device` | Register, rename or remove a device from a room. |
+| `GET` | `/api/sync/room` | Read a room summary and connected-device information. |
+| `POST` | `/api/sync/rekey` | Move a legacy sync code to a current-format code while preserving its room mapping. |
+
+### Attachments and files
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/files/list` | List files associated with a sync room. |
+| `GET` | `/api/files/get` | Retrieve a room file by its file ID. |
+| `POST` | `/api/files/upload` | Upload a file to the selected sync room. |
+| `POST` | `/api/files/delete` | Delete a room file. |
+
+Sync and file operations use the application's existing room/device protocol; pairing codes, access parameters and real user data are intentionally not documented here.
+
+## Run locally
+
+Requirements: Node.js 18 or newer.
+
+```sh
+npm start
 ```
 
-```bash
-npm run build
-```
+The server reads `PORT` (defaults to `3000`) and `HOST` (defaults to `0.0.0.0`). Relay data is written beneath `.data/` by default (room logs, uploaded files, backups and aliases). Keep runtime data and backups outside source control.
 
-`build-tools/build.mjs` does the following:
+## Repository and access-configuration warning
 
-- Concatenates and minifies the boot modules into `js/halcyon-bundle.js`. The module order is the `HALCYON` list in the script.
-- Minifies `css/app.css` to `css/app.min.css` and `css/gnome.css` to `css/gnome.min.css`.
-- Writes one build id (`YYYY-MM-DD.N`) into `js/build.js`, the `?v=` query strings in `index.html`, the service worker `VERSION` in `sw.js`, and `version.json`.
+This copy preserves the existing app configuration so it behaves like the deployed build. The browser client contains configured WorkBuddy relay access mappings. **Keep this repository private. Do not push these files to a public repository or publish the mappings in an issue, log, or documentation.** If a public repository is required, first move/reconfigure access data safely and rotate the affected access credentials; that would change this exact-copy snapshot and requires separate verification.
 
-`npm run build:check` builds in memory and writes nothing.
-
-`npm run build` first rebuilds Notes (Folio): `build-tools/build-folio.mjs` turns `folio/index.html`, `folio/editor.js`, `folio/export.js` and `js/folio-host.js` into `folio/folio.js` and `folio/folio-bundle.js`. Run it alone with `npm run build:folio`.
-
-### Rust / WebAssembly
-
-The timetable OCR image passes run in a small Rust core compiled to WebAssembly: grayscale, dark-mode inversion, local contrast normalisation, sharpening, deskew and table rule detection. That is about 35 times faster than the JavaScript version on a 2000×1500 photo.
-
-- Source: `build-tools/rust/sp-core`
-- Output: `wasm/sp_core.wasm` and `wasm/sp_core.simd.wasm`, the SIMD build, used where the browser supports it.
-- Loader: `js/core-wasm.js`. If the module cannot load, the JavaScript version in `js/timetable-ocr.js` runs instead. Both produce identical output.
-
-Building it needs rustup with the `wasm32-unknown-unknown` target:
-
-```bash
-rustup target add wasm32-unknown-unknown
-```
-
-```bash
-npm run wasm
-```
-
-`npm test` checks, byte for byte, that the WebAssembly and JavaScript versions agree, and prints timings.
-
-## Interface style
-
-Settings has an Interface Style choice:
-
-- **S-Planner (original):** the default look.
-- **GNOME:** a flat libadwaita-style skin.
-
-The skin lives in `css/gnome.css`, with every rule scoped under `html[data-skin="gnome"]`. It loads only when chosen, and the choice is stored per device.
-
-## Layout
-
-- `index.html`, `sw.js`, `manifest.webmanifest`, `version.json`: app shell, service worker and update metadata.
-- `js/`: the planner, in plain ES5 modules that attach to `window`.
-  - Data: `store.js`, `sync.js`, `transfer.js`
-  - App shell, views and forms: `app.js`, `views.js`, `forms.js`, `ui.js`, `theme.js`, `i18n.js` (English and Chinese)
-  - Grades: `calc.js`, `shsid-gpa.js`
-  - Scientific calculator: `scicalc.js`
-  - Tools: `tools*.js`
-  - Timetable import and OCR: `timetable-*.js`
-  - Notes host: `folio-host.js`
-- `folio/`: the Notes app and the galaxy view.
-- `css/`: stylesheets.
-- `wasm/`, `build-tools/rust/`: the Rust core.
-- `js/vendor/`: third-party code. pdf.js, and tesseract.js 5.1.1 with its LSTM cores and the English and Simplified Chinese language data. Their licences are in the same folders.
-
-## Deploying
-
-The site is served by WorkBuddy from two hosts: a main server and a backup that takes over when the main one fails.
-
-- Deploy the same build to both at the same time.
-- Commit the built files (`js/halcyon-bundle.js`, `css/*.min.css`, `wasm/*.wasm`, `folio/folio*.js`). The host runs no build step.
-- Don't change the host names, sharecodes, sync relay list or manifest ids.
+The archive contains source/deployment files only; it does not include live relay room storage or personal planner records.
