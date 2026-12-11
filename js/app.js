@@ -525,14 +525,8 @@
       }, 2200);
     }
 
-    /* Notes Galaxy warm-up:
-       1) On EVERY device (Android phones, iPads, desktops), pre-download and
-          persist galaxy.html + galaxy-engine.js into IndexedDB App Storage
-          AND Cache Storage right after shell first paint via GalaxyCache.warm().
-          Once saved in App Storage, every Galaxy open boots straight from device
-          storage in <1.2s with 0 network wait!
-       2) On fast desktop/laptops, pre-mount the hidden Notes host right after
-          warm-up so first click is <0.05s while keeping 0% idle GPU. */
+    /* A phone opens Notes on demand. The worker still caches the Notes UI for
+       offline use, without parsing it or downloading the 3D scene on Calendar. */
     try {
       var isDesktopFast = (navigator.hardwareConcurrency || 4) > 4 &&
         !(global.matchMedia && global.matchMedia('(pointer:coarse)').matches);
@@ -594,7 +588,9 @@
           }).catch(function () {});
         }).catch(function () {});
       };
-      setTimeout(warmNotesAssets, 120);
+      if (!global.UI.isMobile() && !(navigator.connection && navigator.connection.saveData)) {
+        setTimeout(warmNotesAssets, 120);
+      }
     } catch (e) {}
 
     /* After the first paint, check for updates without competing with boot. */

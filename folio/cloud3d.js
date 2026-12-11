@@ -575,6 +575,16 @@
             radius: i
         };
     }
+    function phoneViewport() {
+        return e.UI && e.UI.isMobile ? e.UI.isMobile() : e.matchMedia("(max-width:760px), (pointer:coarse) and (max-height:600px)").matches;
+    }
+    function galaxyQuality() {
+        try {
+            var choice = e.localStorage.getItem("orbitnotes.quality");
+            if (choice === "low" || choice === "high") return choice;
+        } catch (err) {}
+        return phoneViewport() ? "low" : "high";
+    }
     function l(a, r) {
         var o = r || [], l = o.map(function(t, a) {
             var r = !!(e.Folio && e.Folio.isPlannerSubject && e.Folio.isPlannerSubject(t)), d = t.plannerId && e.Store && e.Store.subjectById ? e.Store.subjectById(t.plannerId) : null, l = d && d.color || t.color || (e.U && e.U.colorFor ? e.U.colorFor(t.name || t.id) : n[a % 4]), p = t.galaxyPosition && null != t.galaxyPosition.angle && null != t.galaxyPosition.radius ? t.galaxyPosition : s(t, a, o.length);
@@ -673,7 +683,7 @@
                 orbitLines: !0,
                 labels: !0,
                 autoRotate: !0,
-                quality: "high"
+                quality: galaxyQuality()
             }
         };
     }
@@ -820,34 +830,33 @@
                 });
             });
         }
+        function assetUrl(bytes, type) {
+            try { return e.URL.createObjectURL(new Blob([bytes], {type: type})); }
+            catch (err) { return ""; }
+        }
+        var shellReady;
+        function engineUrl(source) {
+            return t || (t = assetUrl(source, "application/javascript"));
+        }
+        function fieldUrl(buffer) {
+            return o || (o = assetUrl(buffer, "application/octet-stream"));
+        }
         function f(a) {
-            if (n = a, !t && e.URL && "function" == typeof e.URL.createObjectURL) try {
-                t = e.URL.createObjectURL(new Blob([ a.engineJs ], {
-                    type: "application/javascript"
-                }));
-            } catch (e) {
-                t = "";
-            }
-            if (!o && a.fieldBuf && e.URL && "function" == typeof e.URL.createObjectURL) try {
-                o = e.URL.createObjectURL(new Blob([ a.fieldBuf ], {
-                    type: "application/octet-stream"
-                }));
-            } catch (e) {
-                o = "";
-            }
+            n = a;
             return {
                 build: a.build,
                 html: a.html,
                 engineJs: a.engineJs,
-                engineBlobUrl: t,
-                fieldBlobUrl: o,
+                engineBlobUrl: engineUrl(a.engineJs),
+                fieldBlobUrl: fieldUrl(a.fieldBuf),
                 fromCache: !!a.fromCache
             };
         }
         return {
             warm: function(t) {
                 var o = "function" == typeof (t = t || {}).onProgress ? t.onProgress : null;
-                if (o && d.push(o), n && n.build === l()) {
+                var onShellReady = t.onShellReady;
+                if (n && n.build === l()) {
                     var b = {
                         loaded: 1,
                         total: 1,
@@ -862,6 +871,14 @@
                         fromCache: !0
                     })));
                 }
+                // Several mounts can share a cold load (for example after a sync
+                // repaint). Each live frame needs the early shell notification.
+                if (o) d.push(o);
+                var publishShell;
+                if (!i) shellReady = new Promise(function(resolve) { publishShell = resolve; });
+                if (onShellReady) shellReady.then(function(assets) {
+                    if (assets) onShellReady(assets.html, assets.engine, assets.field);
+                }).catch(function() {});
                 if (i) {
                     if (o && s.at) try {
                         o(s);
@@ -909,18 +926,29 @@
                             });
                         }
                         var d = p(m, "galaxy.html"), s = p(m, "galaxy-engine.js"), u = p(m, "andromeda-m31.bin");
-                        return Promise.all([ x(e, "folio/galaxy.html", d, "html", 22e4, function(e, t) {
+                        var shell = Promise.all([ x(e, "folio/galaxy.html", d, "html", 22e4, function(e, t) {
                             n.l = e, n.t = t, i();
                         }), x(e, "folio/galaxy-engine.js", s, "javascript", 6e5, function(e, n) {
                             t.l = e, t.t = n, i();
-                        }), h(e, "folio/andromeda-m31.bin", u, r, function(e, n) {
-                            o.l = e, o.t = n, i();
-                        }) ]).then(function(e) {
+                        }) ]);
+                        function downloadField() {
+                            return h(e, "folio/andromeda-m31.bin", u, r, function(e, n) {
+                                o.l = e, o.t = n, i();
+                            });
+                        }
+                        // Give the shell the connection first on phones. The frame and
+                        // offline storage then share a single star-field download.
+                        var field = onShellReady ? shell.then(downloadField) : downloadField();
+                        var fieldLocation = field.then(function(buffer) { return fieldUrl(buffer) || u; }, function() { return u; });
+                        shell.then(function(parts) {
+                            publishShell({html: parts[0], engine: engineUrl(parts[1]), field: fieldLocation});
+                        }, function() { publishShell(null); });
+                        return Promise.all([shell, field]).then(function(parts) {
                             var r = {
                                 build: l(),
-                                html: e[0],
-                                engineJs: e[1],
-                                fieldBuf: e[2],
+                                html: parts[0][0],
+                                engineJs: parts[0][1],
+                                fieldBuf: parts[1],
                                 savedAt: Date.now()
                             };
                             return function(e) {
@@ -950,9 +978,9 @@
                         });
                     });
                 }).then(function(e) {
-                    return i = null, d = [], e;
+                    return publishShell(null), shellReady = null, i = null, d = [], e;
                 }, function(e) {
-                    throw i = null, d = [], e;
+                    throw publishShell(null), shellReady = null, i = null, d = [], e;
                 });
             },
             readIDB: u,
@@ -1389,23 +1417,40 @@
                 return a;
             }
             function V() {
+                var started = false;
+                function openFrame(html, engine, field) {
+                    if (!E.isConnected || !engine || started) return;
+                    var base = new URL(n.assetBase || "folio/", e.location.href).href;
+                    var init = "<script>window.__GALAXY_ENGINE_URL__=" + JSON.stringify(engine) +
+                        ";window.__ANDROMEDA_FIELD_URL__=window.frameElement.galaxyFieldUrl;" +
+                        "window.__GALAXY_PARENT_ORIGIN__=" + JSON.stringify(e.location.origin) +
+                        ";window.__GALAXY_BASE_URL__=" + JSON.stringify(base) + ";<\/script>";
+                    E.galaxyFieldUrl = field;
+                    E.removeAttribute("src");
+                    E.srcdoc = html.replace(/<head>/i, function() { return "<head>" + init; });
+                    started = true;
+                    M = false;
+                    I = performance.now();
+                    P(100, i("正在点亮星系…", "Igniting stars…"));
+                }
                 L = performance.now(), I = L, T = 0, A.ready = !1, M = !0, k.hidden = !1, P(8, i("正在检查本地星系缓存…", "Checking local galaxy storage…")), 
                 e.clearInterval(N), N = e.setInterval(R, 200), p.warm({
                     assetBase: n.assetBase || "folio/",
+                    onShellReady: phoneViewport() ? openFrame : null,
                     onProgress: function(e) {
-                        A.ready || (I = performance.now(), "download" === e.phase ? P(e.pct, i("首次缓存星系引擎到设备… " + e.pct + "%", "Caching 3D Galaxy to device… " + e.pct + "%")) : "ready" === e.phase && P(100, i("正在点亮星系…", "Igniting stars…")));
+                        if (A.ready || started) return;
+                        I = performance.now();
+                        if (e.phase === "download") P(e.pct, i("首次缓存星系引擎到设备… " + e.pct + "%", "Caching 3D Galaxy to device… " + e.pct + "%"));
                     }
-                }).then(function(t) {
-                    if (M = !1, I = performance.now(), E.isConnected) {
-                        P(100, i("正在点亮星系…", "Igniting stars…"));
-                        var a = new URL(n.assetBase || "folio/", e.location.href).href;
-                        if (t && t.html && t.engineBlobUrl) {
-                            var r = "<script>window.__GALAXY_ENGINE_URL__=" + JSON.stringify(t.engineBlobUrl) + ";" + (t.fieldBlobUrl ? "window.__ANDROMEDA_FIELD_URL__=" + JSON.stringify(t.fieldBlobUrl) + ";" : "") + "window.__GALAXY_PARENT_ORIGIN__=" + JSON.stringify(e.location.origin) + ";window.__GALAXY_BASE_URL__=" + JSON.stringify(a) + ";<\/script>", o = t.html.replace(/<head>/i, "<head>" + r);
-                            E.removeAttribute("src"), E.srcdoc = o;
-                        } else E.removeAttribute("srcdoc"), E.src = W();
-                    }
+                }).then(function(assets) {
+                    if (assets) openFrame(assets.html, assets.engineBlobUrl, assets.fieldBlobUrl);
+                    if (!started && E.isConnected) { M = false; E.removeAttribute("srcdoc"); E.src = W(); }
                 }).catch(function() {
-                    M = !1, E.isConnected && (E.removeAttribute("srcdoc"), E.src = W());
+                    if (started || !E.isConnected) return;
+                    M = false;
+                    if (e.navigator.onLine === false) O();
+                    E.removeAttribute("srcdoc");
+                    E.src = W();
                 });
             }
             function G(n) {
