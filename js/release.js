@@ -9,9 +9,9 @@
   global.APP_CHANNEL = 'release';
   global.RELEASES = [
     {
-      "build": "2026-12-10.116",
+      "build": "2026-12-11.117",
       "version": "V9.1.0",
-      "date": "2026-12-10",
+      "date": "2026-12-11",
       "channel": "release",
       "title": {
         "en": "V9.1.0: GNOME interface style, faster timetable import, sync and Notes fixes",

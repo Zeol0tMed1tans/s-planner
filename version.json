@@ -1,7 +1,7 @@
 {
-  "build": "2026-12-10.116",
+  "build": "2026-12-11.117",
   "version": "V9.1.0",
-  "published": "2026-12-10",
+  "published": "2026-12-11",
   "notes": [
     "Added an Interface Style setting. GNOME is a flat, plain look; the original S-Planner look stays the default. The choice is saved on each device.",
     "Importing a timetable from a photo is faster: an upright photo takes about 3 seconds instead of 7. The text recogniser now ships with the app, so import also works offline.",
