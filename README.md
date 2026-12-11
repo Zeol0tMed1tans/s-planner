@@ -1,5 +1,7 @@
 # S-Planner (V9.0)
 
+MAIN Developer:SamJiang (most versions), V9.1.0 Developer: Allen, Special contributor: Henry
+
 Local-first study operating system for high school (build `2026-12-06.111`), featuring master timetable management, homework tracking, weighted/SHSID GPA calculation, Folio Shadow-DOM Notes with a 300,040-star WebGL2 Andromeda (M31 + M110) visualizer, on-device WebAssembly timetable OCR, and 42 study tools.
 
 ## Directory Structure
