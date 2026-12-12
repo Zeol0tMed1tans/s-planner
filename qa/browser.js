@@ -65,8 +65,7 @@ async function routes(p) {
 }
 
 async function openGalaxy(p) {
-  const fast = p.getByRole('button', { name: 'Open 3D Galaxy' });
-  if (await fast.isVisible()) await fast.click();
+  if (await p.locator('[data-testid=fast-notes-list]').isVisible()) await p.locator('#notes-mode-btn').click();
   await p.frameLocator('iframe.galaxy-frame').locator('#galQuick.show').waitFor({ timeout: 20000 });
 }
 
@@ -77,7 +76,7 @@ async function visit(p, route) {
   const actual = await p.evaluate(() => [App.state.view, App.state.toolId]);
   assert.equal(actual[0], view);
   if (view === 'tool') assert.equal(actual[1], arg);
-  if (view === 'folio') await p.locator('[data-testid=fast-notes-list],iframe.galaxy-frame').first().waitFor();
+  if (view === 'folio') await p.locator('[data-testid=fast-notes-list]:visible,iframe.galaxy-frame:visible').first().waitFor();
   else {
     const main = p.locator('#view-root');
     assert.ok((await main.innerText()).trim().length > 10, 'empty view ' + route);

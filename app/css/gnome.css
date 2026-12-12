@@ -1791,7 +1791,7 @@ html[data-skin="gnome"]:not(#_) .periodic__element.is-match { box-shadow: 0 0 0 
 html[data-skin="gnome"]:not(#_) .main--folio { padding: 0 !important; }
 html[data-skin="gnome"]:not(#_) .folio-host { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; }
 html[data-skin="gnome"]:not(#_) .topbar__noteadd { background: transparent !important; }
-html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .topbar {
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-mode="galaxy"] .topbar {
   background: rgba(14, 18, 30, 0.72) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35) !important;
@@ -1799,38 +1799,38 @@ html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="ref
   backdrop-filter: blur(18px) saturate(1.4) !important;
   -webkit-backdrop-filter: blur(18px) saturate(1.4) !important;
 }
-html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .topbar__title { color: #f7f9ff !important; }
-html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .topbar__sub { color: rgba(226, 234, 255, 0.72) !important; }
-html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .topbar :is(.iconbtn, .topbar__noteadd, .topbar__notesmode) {
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-mode="galaxy"] .topbar__title { color: #f7f9ff !important; }
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-mode="galaxy"] .topbar__sub { color: rgba(226, 234, 255, 0.72) !important; }
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-mode="galaxy"] .topbar :is(.iconbtn, .topbar__noteadd, .topbar__notesmode) {
   color: #f3f6ff !important;
   background: rgba(255, 255, 255, 0.08) !important;
   border-color: rgba(255, 255, 255, 0.14) !important;
 }
-html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .tabbar {
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-mode="galaxy"] .tabbar {
   background: rgba(14, 18, 30, 0.80) !important;
   border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
   box-shadow: none !important;
   backdrop-filter: blur(20px) saturate(1.4) !important;
   -webkit-backdrop-filter: blur(20px) saturate(1.4) !important;
 }
-html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .tabbar > button {
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-mode="galaxy"] .tabbar > button {
   color: rgba(232, 238, 255, 0.72) !important;
 }
-html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .tabbar > button.is-active {
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-mode="galaxy"] .tabbar > button.is-active {
   color: #8cc4ff !important;
   background: rgba(53, 132, 228, 0.22) !important;
 }
-html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .sidebar {
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-mode="galaxy"] .sidebar {
   background: rgba(16, 20, 34, 0.92) !important;
   color: #f3f6ff !important;
   border-right: 1px solid rgba(255, 255, 255, 0.12) !important;
   backdrop-filter: blur(22px) saturate(1.3) !important;
   -webkit-backdrop-filter: blur(22px) saturate(1.3) !important;
 }
-html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .sidebar .navitem {
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-mode="galaxy"] .sidebar .navitem {
   color: rgba(236, 241, 255, 0.86) !important;
 }
-html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) .sidebar .navitem.is-active {
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-mode="galaxy"] .sidebar .navitem.is-active {
   background: rgba(53, 132, 228, 0.25) !important;
   color: #ffffff !important;
 }
@@ -2021,38 +2021,16 @@ html[data-skin="gnome"]:not(#_) .focusdock {
     gap: 5px !important;
     padding-inline: 8px !important;
   }
-  html[data-skin="gnome"]:not(#_) body[data-view="folio"] .topbar__titles {
-    min-width: 68px !important;
-    max-width: none !important;
-    flex: 1 1 auto !important;
-  }
   html[data-skin="gnome"]:not(#_) body[data-view="folio"] .topbar .searchbox {
     display: none !important;
   }
-  html[data-skin="gnome"]:not(#_) body[data-view="folio"] .topbar .iconbtn,
-  html[data-skin="gnome"]:not(#_) body[data-view="folio"] .topbar__noteadd {
-    width: 34px !important;
-    min-width: 34px !important;
-    height: 34px !important;
-  }
-  html[data-skin="gnome"]:not(#_) body[data-view="folio"] .topbar__notesmode {
-    padding: 4px 8px !important;
-    font-size: 11.5px !important;
-    min-height: 30px !important;
-  }
-/* Galaxy uses a dark canvas in both themes. Its surrounding GNOME bars
-   use the window palette, including the title and the search glyph. */
-html[data-skin="gnome"] body[data-view="folio"] {
-  --notes-bar-text: var(--gn-window-fg);
-  --notes-bar-muted: var(--gn-window-fg);
-}
-html[data-skin="gnome"] body[data-view="folio"]:not([data-notes-mode="galaxy"]) #topbar :is(#topbar-title, .iconbtn svg) {
-  color: var(--gn-window-fg) !important;
+  html[data-skin="gnome"]:not(#_) .main.main--folio { padding: 0 !important; }
 }
 
-@media (max-width: 360px) {
-  html[data-skin="gnome"]:not(#_) #tabbar { gap: 0 !important; padding-inline: 2px !important; }
-  html[data-skin="gnome"]:not(#_) #tabbar button span { font-size: 11px !important; }
+/* Apply the Galaxy palette before the renderer loads, and switch back
+   immediately when Fast List opens, even if the iframe is still mounted. */
+html[data-skin="gnome"] body[data-view="folio"]:not([data-notes-mode="galaxy"]) #topbar :is(#topbar-title, .iconbtn svg) {
+  color: var(--gn-window-fg) !important;
 }
 
 @media (max-width: 720px) {
@@ -2063,14 +2041,6 @@ html[data-skin="gnome"] body[data-view="folio"]:not([data-notes-mode="galaxy"]) 
   }
   html[data-skin="gnome"]:not(#_) #topbar .topbar__grow { display: none !important; }
   html[data-skin="gnome"]:not(#_) #topbar .topbar__titles { min-width: 0; height: auto; }
-  html[data-skin="gnome"]:not(#_) #topbar :is(.iconbtn, .searchbox) {
-    flex: 0 0 44px !important;
-    width: 44px !important;
-    min-width: 44px !important;
-    max-width: 44px !important;
-    height: 44px !important;
-    padding: 0 !important;
-  }
   html[data-skin="gnome"]:not(#_) body[data-orbit-note="true"] :is(#topbar, #tabbar) { display: none !important; }
 }
 

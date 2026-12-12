@@ -1,6 +1,6 @@
 /* Older deployments have no worker at this URL. If a phone reaches a
    lagging host, a failed update leaves the installed worker in control. */
-var workerBuild = '2026-12-12.135';
+var workerBuild = '2026-12-12.138';
 var source = new URL('sw.js', self.location.href);
 source.search = self.location.search;
 source.searchParams.set('v', workerBuild);

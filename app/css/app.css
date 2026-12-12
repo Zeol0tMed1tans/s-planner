@@ -5634,14 +5634,14 @@ body[data-view="folio"] .topbar {
 body[data-view="folio"] .main.main--folio,
 body[data-view="folio"] .main__col--folio,
 body[data-view="folio"] .folio-host { background: transparent !important; }
-body[data-notes-renderer="reference"] .topbar__sub { color: var(--text-faint); }
-body[data-notes-renderer="reference"] .topbar .searchbox {
+body[data-notes-mode="galaxy"] .topbar__sub { color: var(--text-faint); }
+body[data-notes-mode="galaxy"] .topbar .searchbox {
   color: var(--text-faint);
   background: color-mix(in srgb, var(--surface) calc(var(--lg-fill, 28%) + 24%), transparent);
   border-color: var(--border);
 }
-body[data-notes-renderer="reference"] .topbar .searchbox input { color: var(--text); }
-body[data-notes-renderer="reference"] .topbar .iconbtn { color: var(--text-dim); }
+body[data-notes-mode="galaxy"] .topbar .searchbox input { color: var(--text); }
+body[data-notes-mode="galaxy"] .topbar .iconbtn { color: var(--text-dim); }
 
 
 /* ==========================================================================
@@ -5722,18 +5722,18 @@ body[data-notes-renderer="reference"] .topbar .iconbtn { color: var(--text-dim);
 }
 
 /* V8.2 — all Notes controls inherit the active appearance settings. */
-body[data-notes-renderer="reference"] .topbar .searchbox {
+body[data-notes-mode="galaxy"] .topbar .searchbox {
   color: var(--text-faint);
   background: color-mix(in srgb, var(--surface) calc(var(--lg-fill, 28%) + 24%), transparent);
   border-color: var(--border);
 }
-body[data-notes-renderer="reference"] .topbar .searchbox input { color: var(--text); }
-body[data-notes-renderer="reference"] .topbar .searchbox input::placeholder { color: var(--text-faint); }
-body[data-notes-renderer="reference"] .topbar .iconbtn {
+body[data-notes-mode="galaxy"] .topbar .searchbox input { color: var(--text); }
+body[data-notes-mode="galaxy"] .topbar .searchbox input::placeholder { color: var(--text-faint); }
+body[data-notes-mode="galaxy"] .topbar .iconbtn {
   color: var(--text-dim); background: color-mix(in srgb, var(--surface) 24%, transparent);
   border-color: color-mix(in srgb, var(--border) 70%, transparent);
 }
-body[data-notes-renderer="reference"] .topbar .iconbtn:hover { color: var(--text); background: var(--surface-3); }
+body[data-notes-mode="galaxy"] .topbar .iconbtn:hover { color: var(--text); background: var(--surface-3); }
 
 
 /* V8.2 — date-aware A/B timetable browser. */
@@ -6204,7 +6204,7 @@ html[data-theme="dark"][data-surface="glass"] body:not([data-view="folio"]) {
 }
 .day-detail,.day-detail > .card { border-radius: 22px !important; }
 .main :is(p,h1,h2,h3,h4,strong,span,label,button) { word-break: normal; overflow-wrap: break-word; }
-html[data-theme] body[data-view="folio"] {
+html[data-theme] body[data-view="folio"][data-notes-mode="galaxy"] {
   overflow: hidden;
   --notes-bar-bg: rgba(30,40,62,.50);
   --notes-bar-text: #f1f4ff;
@@ -6725,55 +6725,54 @@ html[data-nav="solid"] .sidebar .navitem.is-active {
   border-color: rgba(255, 255, 255, .32) !important;
 }
 
-/* Notes Galaxy view sits over the dark 3D Milky Way even in Light theme:
-   scoped to [data-notes-renderer="reference"] so switching to Notes List in Light theme
-   restores matching Light Reflective Liquid Glass on the topbar & sidebar! */
-html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .topbar {
+/* Use dark navigation as soon as Galaxy opens. Fast List uses the
+   selected theme, even if the hidden Galaxy iframe is still loaded. */
+html[data-theme][data-surface] body[data-view="folio"][data-notes-mode="galaxy"] .topbar {
   background-color: rgba(14, 21, 40, .74) !important;
   background-image: linear-gradient(135deg, rgba(255,255,255,.12) 0%, transparent 48%) !important;
   border-color: rgba(188, 210, 255, .20) !important;
   color: #f4f7ff !important;
 }
-html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .topbar :is(#topbar-title, .topbar__title) { color: #f4f7ff !important; }
-html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .topbar :is(#topbar-sub, .topbar__sub) { color: #b7c8ec !important; }
-html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .topbar :is(.iconbtn, .iconbtn.topbar__noteadd, .iconbtn.topbar__sync, .searchbox .searchbox__go.iconbtn) {
+html[data-theme][data-surface] body[data-view="folio"][data-notes-mode="galaxy"] .topbar :is(#topbar-title, .topbar__title) { color: #f4f7ff !important; }
+html[data-theme][data-surface] body[data-view="folio"][data-notes-mode="galaxy"] .topbar :is(#topbar-sub, .topbar__sub) { color: #b7c8ec !important; }
+html[data-theme][data-surface] body[data-view="folio"][data-notes-mode="galaxy"] .topbar :is(.iconbtn, .iconbtn.topbar__noteadd, .iconbtn.topbar__sync, .searchbox .searchbox__go.iconbtn) {
   background-color: rgba(34, 48, 82, .72) !important;
   background-image: linear-gradient(135deg, rgba(255,255,255,.16) 0%, transparent 56%) !important;
   border: 1px solid rgba(190, 212, 255, .26) !important;
   color: #f2f6ff !important;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.22) !important;
 }
-html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .topbar :is(.iconbtn, .iconbtn.topbar__noteadd, .iconbtn.topbar__sync, .searchbox .searchbox__go.iconbtn) svg {
+html[data-theme][data-surface] body[data-view="folio"][data-notes-mode="galaxy"] .topbar :is(.iconbtn, .iconbtn.topbar__noteadd, .iconbtn.topbar__sync, .searchbox .searchbox__go.iconbtn) svg {
   color: #f2f6ff !important;
 }
-html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .sidebar {
+html[data-theme][data-surface] body[data-view="folio"][data-notes-mode="galaxy"] .sidebar {
   background-color: rgba(14, 21, 40, .76) !important;
   background-image: linear-gradient(155deg, rgba(255,255,255,.11) 0%, transparent 45%) !important;
   border-color: rgba(188, 210, 255, .18) !important;
   color: #eef4ff !important;
 }
-html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .sidebar :is(.brand__name,.brand__tag,.navitem,.navitem svg) {
+html[data-theme][data-surface] body[data-view="folio"][data-notes-mode="galaxy"] .sidebar :is(.brand__name,.brand__tag,.navitem,.navitem svg) {
   color: #eef4ff !important;
 }
 /* In Light Mode Notes List / Editor view (not 3D Galaxy), topbar/sidebar/tabbar match Light Reflective Glass! */
-html[data-theme="light"][data-surface][data-nav] body[data-view="folio"]:not([data-notes-renderer="reference"]) :is(.topbar, .tabbar),
-html[data-theme="light"][data-surface]:not([data-nav="solid"]) body[data-view="folio"]:not([data-notes-renderer="reference"]) .sidebar {
+html[data-theme="light"][data-surface][data-nav] body[data-view="folio"]:not([data-notes-mode="galaxy"]) :is(.topbar, .tabbar),
+html[data-theme="light"][data-surface]:not([data-nav="solid"]) body[data-view="folio"]:not([data-notes-mode="galaxy"]) .sidebar {
   background-color: rgba(248, 251, 255, .82) !important;
   background-image: linear-gradient(128deg, rgba(255,255,255,.88) 0%, rgba(255,255,255,.26) 36%, transparent 64%, rgba(255,255,255,.32) 100%) !important;
   border-color: rgba(255, 255, 255, .88) !important;
   color: #162038 !important;
   box-shadow: inset 0 1.5px 0 rgba(255,255,255,.98), 0 12px 30px -18px rgba(24,38,80,.20) !important;
 }
-html[data-theme="light"][data-surface] body[data-view="folio"]:not([data-notes-renderer="reference"]) :is(.topbar__title, #topbar-title, .brand__name, .navitem, .navitem svg, .tabbar button, .tabbar button svg) {
+html[data-theme="light"][data-surface] body[data-view="folio"]:not([data-notes-mode="galaxy"]) :is(.topbar__title, #topbar-title, .brand__name, .navitem, .navitem svg, .tabbar button, .tabbar button svg) {
   color: #162038 !important;
 }
-html[data-theme="light"][data-surface] body[data-view="folio"]:not([data-notes-renderer="reference"]) :is(.topbar__sub, #topbar-sub, .brand__tag) {
+html[data-theme="light"][data-surface] body[data-view="folio"]:not([data-notes-mode="galaxy"]) :is(.topbar__sub, #topbar-sub, .brand__tag) {
   color: #4b5a78 !important;
 }
-html[data-theme="light"][data-surface] body[data-view="folio"]:not([data-notes-renderer="reference"]) .topbar :is(.iconbtn, .iconbtn svg) {
+html[data-theme="light"][data-surface] body[data-view="folio"]:not([data-notes-mode="galaxy"]) .topbar :is(.iconbtn, .iconbtn svg) {
   color: #162038 !important;
 }
-html[data-theme="light"][data-surface] body[data-view="folio"]:not([data-notes-renderer="reference"]) .navitem__count {
+html[data-theme="light"][data-surface] body[data-view="folio"]:not([data-notes-mode="galaxy"]) .navitem__count {
   color: #162038 !important;
   background: color-mix(in srgb, var(--accent) 14%, rgba(120, 136, 178, .18)) !important;
 }
@@ -7580,8 +7579,8 @@ html[data-theme][data-surface="glass"] body .hw-summary .tile::before {
 }
 
 /* 3. Notes Galaxy view keeps sleek dark obsidian glass chrome (high text contrast!) that STILL dynamically responds to all 12 Glass Studio sliders! */
-html[data-theme][data-surface="glass"][data-glass][data-nav] body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) :is(.topbar,.tabbar,.sidebar),
-html[data-theme][data-surface="glass"][data-nav] body[data-view="folio"][data-notes-renderer="reference"]:not([data-notes-mode="list"]) :is(.topbar,.tabbar,.sidebar) {
+html[data-theme][data-surface="glass"][data-glass][data-nav] body[data-view="folio"][data-notes-mode="galaxy"] :is(.topbar,.tabbar,.sidebar),
+html[data-theme][data-surface="glass"][data-nav] body[data-view="folio"][data-notes-mode="galaxy"] :is(.topbar,.tabbar,.sidebar) {
   background-color: var(--lg-galaxy-bar-bg, rgba(12, 19, 38, .54)) !important;
   background-image: var(--lg-galaxy-bar-sheen, none) !important;
   border: var(--lg-galaxy-bar-border, 1px solid rgba(196, 218, 255, .28)) !important;
@@ -8057,7 +8056,7 @@ html[data-theme][data-surface="glass"] :is(.toast,.updatebar,.upd__card,.tabbar-
   -webkit-backdrop-filter: var(--lg-card-filter, blur(18px) saturate(1.75) brightness(1.03)) !important;
   box-shadow: var(--lg-card-shadow, inset 0 1.5px 0 rgba(255,255,255,.78), 0 18px 42px -16px rgba(16,26,62,.28)) !important;
 }
-html[data-theme][data-surface="glass"] body[data-view="folio"][data-notes-renderer="reference"] :is(.toast,.updatebar,.upd__card,.tabbar-more,.caladd-menu) {
+html[data-theme][data-surface="glass"] body[data-view="folio"][data-notes-mode="galaxy"] :is(.toast,.updatebar,.upd__card,.tabbar-more,.caladd-menu) {
   background-color: var(--lg-galaxy-bar-bg, rgba(16, 24, 46, .48)) !important;
   color: #f2f6ff !important;
   border: var(--lg-galaxy-bar-border, 1px solid rgba(214, 232, 255, .32)) !important;
@@ -8067,7 +8066,7 @@ html[data-theme][data-surface="paper"] .toast {
   color: var(--text) !important;
   border: 1px solid var(--border) !important;
 }
-html[data-theme] body[data-view="folio"][data-notes-renderer="reference"] .toast__msg {
+html[data-theme] body[data-view="folio"][data-notes-mode="galaxy"] .toast__msg {
   color: #f2f6ff !important;
 }
 
@@ -8191,25 +8190,45 @@ html[data-theme="dark"][data-surface="glass"]:not([data-nav="solid"]) .sidebar .
     justify-content: space-between;
     gap: 8px;
   }
-  .sidebar__close {
-    display: inline-flex;
-    flex: 0 0 auto;
-    width: 34px;
-    height: 34px;
+  #app #sidebar .sidebar__close {
+    display: inline-grid;
+    place-items: center;
+    justify-content: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    padding: 0 !important;
+    margin: 0 !important;
     border-radius: 50%;
     color: var(--text-dim);
   }
+  #app #sidebar .sidebar__close svg { margin: 0 !important; }
+  body[data-notes-mode="galaxy"] #app #sidebar .sidebar__close {
+    color: #f3f6ff !important;
+    background: rgba(255, 255, 255, .13) !important;
+  }
+  #app #sidebar .sidebar__spacer { display: none; }
+  #app #sidebar {
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: 100dvh !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   html[data-theme][data-surface][data-nav] body .sidebar {
     z-index: 95 !important;
-    width: min(300px, 84vw) !important;
-    border-radius: 0 24px 24px 0 !important;
     transition: transform .26s cubic-bezier(.22, 1, .36, 1), visibility .26s ease !important;
-    background-color: rgba(252, 253, 255, .94) !important;
     -webkit-backdrop-filter: blur(22px) saturate(1.5) !important;
     backdrop-filter: blur(22px) saturate(1.5) !important;
     box-shadow: 16px 0 48px rgba(10, 14, 28, .22) !important;
   }
-  html[data-theme="dark"][data-surface][data-nav] body .sidebar {
+  html:not([data-skin="gnome"])[data-theme="light"] body:not([data-notes-mode="galaxy"]) #sidebar {
+    background-color: rgba(248, 249, 255, .91) !important;
+  }
+  html:not([data-skin="gnome"])[data-theme="dark"] body:not([data-notes-mode="galaxy"]) #sidebar {
     background-color: rgba(16, 22, 36, .95) !important;
     box-shadow: 16px 0 56px rgba(0, 0, 0, .58) !important;
   }
@@ -9313,7 +9332,7 @@ html[data-theme="dark"] .guide-card {
   font-weight: 650;
 }
 .fastnotes { gap: 12px; }
-.fastnotes__hero { display: grid; gap: 10px; }
+.fastnotes__hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .fastnotes__head {
   display: flex;
   flex-wrap: wrap;
@@ -9325,8 +9344,10 @@ html[data-theme="dark"] .guide-card {
 .fastnotes__sub { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
 .fastnotes__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .fastnotes__search { width: 100%; }
-.fastnotes__chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.fastnotes__list { display: grid; gap: 10px; }
+.fastnotes__filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.fastnotes__filters select { min-width: 0; width: 100%; }
+.fastnotes__filters > *, .fastnotes__actions button { min-height: 40px; }
+.fastnotes__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .fastnotes__item {
   padding: 13px 14px;
   cursor: pointer;
@@ -9349,9 +9370,8 @@ html[data-theme="dark"] .guide-card {
   font-size: 15px;
 }
 .fastnotes__itemtitle strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
 }
 .fastnotes__dot {
   width: 9px;
@@ -9378,12 +9398,14 @@ html[data-theme="dark"] .guide-card {
 }
 .fastnotes__meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   font-size: 11px;
   color: var(--text-faint);
 }
 .fastnotes__subj {
+  overflow-wrap: anywhere;
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--surface-2);
@@ -9403,7 +9425,7 @@ html[data-theme="dark"] .guide-card {
 }
 @media (pointer: coarse) {
   .toolcard__pin { width: 38px; height: 38px; top: 4px; right: 4px; }
-  .fastnotes__star { min-width: 38px; min-height: 38px; }
+  .fastnotes__star { min-width: 44px; min-height: 44px; }
 }
 
 /* V9.2.0 Elevation Bill Phases 3–4 — Shell Clearance, Tabbar Ergonomics,
@@ -9430,32 +9452,64 @@ html[data-theme="dark"] .guide-card {
     overflow-x: hidden;
   }
   body[data-view="folio"] .topbar .searchbox { display: none !important; }
-  body[data-view="folio"] .topbar .topbar__notesmode {
-    padding: 4px 8px;
-    font-size: 11.5px;
-    min-height: 30px;
+  #app :is(#topbar, #tabbar) {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
-  body[data-view="folio"] .topbar .topbar__titles {
-    min-width: 68px;
+  #app #topbar { gap: 3px !important; padding-inline: 6px !important; }
+  #app #topbar :is(.iconbtn, .searchbox) {
+    --action-size: clamp(36px, 10.5vw, 44px);
+    flex: 0 0 var(--action-size) !important;
+    width: var(--action-size) !important;
+    min-width: var(--action-size) !important;
+    max-width: var(--action-size) !important;
+    height: var(--action-size) !important;
+    padding: 0 !important;
+  }
+  #app #topbar .topbar__titles {
+    min-width: 0 !important;
     max-width: none;
     flex: 1 1 auto;
+    padding-left: 2px !important;
   }
-  .tabbar > button {
-    min-width: 0;
-    padding: 6px 2px;
+  #app #topbar-title {
+    font-size: clamp(13px, 3.7vw, 16px) !important;
+    white-space: normal;
+    line-height: 1.15;
+  }
+  #app #notes-mode-btn {
+    padding: 4px 7px !important;
+    min-height: 36px;
+    font-size: 12px !important;
+    white-space: nowrap;
+  }
+  body[data-notes-mode="galaxy"] #app #notes-mode-btn {
+    color: #f3f6ff !important;
+    background: rgba(255,255,255,.13) !important;
+  }
+  /* Allocate the label width first, then share the remaining tap space. */
+  #app #tabbar { gap: 0 !important; padding-inline: 3px !important; }
+  #app #tabbar > button {
+    flex: 1 0 auto !important;
+    min-width: 42px !important;
+    padding-inline: 1px !important;
     gap: 3px;
   }
-  .tabbar > button > span {
-    font-size: 10px;
+  #app #tabbar > button > span:not(.badge) {
+    font-size: clamp(10px, 2.8vw, 12px) !important;
     line-height: 1.15;
-    max-width: 100%;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    width: max-content;
+    max-width: none;
   }
   body[data-focus-open="1"] .main:not(.main--folio) {
     padding-bottom: calc(var(--tabbar-h, 76px) + 104px) !important;
   }
+}
+
+@media (max-width: 359px) {
+  /* Settings is also in the menu. Keep room for both Notes controls. */
+  body[data-notes-mode="galaxy"] #app #topbar .topbar__settings { display: none !important; }
 }
 
 .toolgroups {

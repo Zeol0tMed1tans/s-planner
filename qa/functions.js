@@ -256,6 +256,12 @@ async function run(browser, profile, origin, check, filter) {
       await check('planner/calendar-todo-score-grades', () => plannerActions(p));
     if (!filter || filter.includes('settings/appearance'))
       await check('navigation/drawer-and-fixed-sidebar', () => navigation(p));
+    if (['phone-small', 'phone', 'fold-cover'].includes(profile) && (!filter || filter.includes('notes')))
+      await check('notes/gnome-phone-menu-and-fast-list', async () => {
+        const fresh = await context(browser, profile, origin);
+        try { await require('./notes-phone')(await open(fresh, origin)); }
+        finally { await fresh.close(); }
+      });
     if (profile === 'phone' && (!filter || filter.includes('notes')))
       await check('notes/populated-phone-labels', async () => {
         const fresh = await context(browser, profile, origin);

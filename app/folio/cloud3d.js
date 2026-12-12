@@ -175,7 +175,7 @@
                 if (!a || !a.startFlight) return;
                 var st = a.getAndromedaState ? a.getAndromedaState() : null;
                 if (st && st.mobileTurbo) {
-                    e.UI && e.UI.toast && e.UI.toast(p("手机轻量星系已跳过黑洞飞行彩蛋以保持流畅", "M31 Core flight is skipped in Mobile Turbo mode for smooth speed"), "info");
+                    e.UI && e.UI.toast && e.UI.toast(p("星场未加载，暂时无法使用黑洞飞行", "Core flight requires the full M31 star field"), "info");
                     return;
                 }
                 h(), a.startFlight();
@@ -930,9 +930,8 @@
                     at: performance.now()
                 }), i = Promise.resolve().then(function() {
                     var d = p(m, "galaxy.html"), s = p(m, "galaxy-engine.js"), u = p(m, "andromeda-m31.bin");
-                    /* On mobile skip the 1.4MB andromeda-m31.bin and IndexedDB blob serialization;
-                       plain fetch() lets the service worker cache galaxy.html + galaxy-engine.js
-                       without blocking iframe boot. */
+                    /* On phones let the iframe fetch M31 on demand. Only warm
+                       the shell and engine here to avoid a duplicate download. */
                     if (mobile) {
                         return Promise.all([
                             e.fetch ? e.fetch(d, { credentials: "same-origin" }).catch(function() {}) : null,
@@ -1383,19 +1382,11 @@
                 }, 170);
             }
             var q = new e.MutationObserver(B);
-            function isMobileViewport() {
-                try {
-                    if (Math.min(e.innerWidth || 9999, e.innerHeight || 9999) < 600) return !0;
-                    if (e.matchMedia && e.matchMedia("(max-width: 760px)").matches) return !0;
-                } catch (e) {}
-                return /Android.*Mobile|iPhone|iPod|IEMobile|Opera Mini/i.test(String(e.navigator && e.navigator.userAgent || ""));
-            }
             function W() {
                 var t = (n.assetBase || "") + "galaxy.html", a = t + (e.APP_BUILD ? (t.indexOf("?") >= 0 ? "&" : "?") + "v=" + encodeURIComponent(e.APP_BUILD) : "");
                 try {
                     var r = new URL(a, e.location.href), o = new URL(e.location.href).searchParams.get("sharecode");
                     o && !r.searchParams.get("sharecode") && r.searchParams.set("sharecode", o);
-                    isMobileViewport() && r.searchParams.set("mobile", "1");
                     a = r.href, e.SYNC && "function" == typeof e.SYNC.withRelayQuery && (a = e.SYNC.withRelayQuery(a));
                 } catch (e) {}
                 return a;

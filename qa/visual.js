@@ -28,6 +28,9 @@ async function screenshots(browser, profile, origin, dir, check, filter) {
         await page.screenshot({ path: path.join(dir, file), type: 'jpeg', quality: 66, animations: 'disabled' });
         if (route === 'notes') {
           await openGalaxy(app);
+          const frame = await (await app.locator('iframe.galaxy-frame').elementHandle()).contentFrame();
+          await frame.waitForFunction(() => window.StudyGalaxy?.getAndromedaState().ready, null, { timeout: 30000 });
+          await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
           await page.screenshot({ path: path.join(dir, 'notes-galaxy.jpg'), type: 'jpeg', quality: 75, animations: 'disabled' });
         }
         assert.ok(size.content <= size.viewport + 1, 'Page overflows horizontally: ' + JSON.stringify(size));

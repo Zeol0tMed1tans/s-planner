@@ -213,7 +213,7 @@
     syncSidebarDrawer();
     document.addEventListener('pointerdown', onSidebarOutside, true);
     document.addEventListener('keydown', onSidebarKey, true);
-    var first = els.sidebar.querySelector('.navitem.is-active') || els.sidebar.querySelector('button');
+    var first = els.sidebar.querySelector('.sidebar__close') || els.sidebar.querySelector('button');
     if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} }
   }
   function closeSidebar(restoreFocus) {
@@ -586,11 +586,8 @@
       }, 2200);
     }
 
-    /* Notes Galaxy warm-up:
-       1) On ALL capable devices (including modern phones unless Save-Data or <2GB RAM),
-          warm folio-bundle.js + galaxy.html + galaxy-engine.js right after first paint,
-          and pre-mount the hidden Notes host on idle (paused immediately on orbit-ready
-          at 0% idle GPU) so entering Notes on mobile is <100ms instant. */
+    /* Preload desktop assets only. Phones fetch the Notes engine when
+       Galaxy opens, leaving Fast List independent of WebGL. */
     try {
       var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
       var saveData = !!(conn && conn.saveData);
@@ -851,7 +848,7 @@
     tb.appendChild(themeBtn);
 
     var setBtn = document.createElement('button');
-    setBtn.className = 'iconbtn';
+    setBtn.className = 'iconbtn topbar__settings';
     setBtn.type = 'button';
     setBtn.title = T('settings');
     setBtn.appendChild(global.UI.icon('settings', 18));
@@ -1428,8 +1425,15 @@
         var s = document.createElement('script');
         s.src = href;
         s.async = true;
-        s.onload = function () { resolve(global.FolioHost || null); };
-        s.onerror = function (err) { folioBundlePromise = null; reject(err || new Error('folio-bundle failed')); };
+        function failed(err) {
+          folioBundlePromise = null;
+          reject(err || new Error('folio-bundle failed'));
+        }
+        s.onerror = failed;
+        s.onload = function () {
+          if (global.FolioHost && typeof global.FolioHost.mount === 'function') resolve(global.FolioHost);
+          else failed(new Error('Notes did not initialise'));
+        };
         document.head.appendChild(s);
       } catch (err) {
         folioBundlePromise = null;
@@ -1485,8 +1489,8 @@
       notesModeBtn.style.display = state.view === 'folio' ? '' : 'none';
       notesModeBtn.setAttribute('aria-pressed', notesMode === 'list' ? 'true' : 'false');
       notesModeBtn.textContent = notesMode === 'list'
-        ? (zhMode ? '✦ 3D 星图' : '✦ 3D Galaxy')
-        : (zhMode ? '≡ 极速列表' : '≡ Fast List');
+        ? (zhMode ? '3D 星图' : '3D Galaxy')
+        : (zhMode ? '极速列表' : 'Fast List');
       notesModeBtn.title = notesMode === 'list'
         ? (zhMode ? '切换回 3D 星图笔记' : 'Switch back to 3D Galaxy view')
         : (zhMode ? '切换为极速文字列表模式（手机秒开）' : 'Switch to instant Fast List Mode (zero WebGL)');
@@ -1547,8 +1551,12 @@
         ensureFolio().then(function () {
           var st = document.getElementById('folio-stage');
           if (st && !st.querySelector('#folio-host')) st.remove();
-          if (state.view === 'folio') render();
-        }).catch(function () {});
+          if (state.view === 'folio' && notesModePref() === 'galaxy') render();
+        }).catch(function () {
+          if (state.view !== 'folio' || notesModePref() !== 'galaxy') return;
+          setNotesMode('list');
+          global.UI.toast(lang === 'zh' ? '星图加载失败，已打开极速列表。' : 'Galaxy could not load. Opened Fast List.', 'info');
+        });
         updateSyncBadge();
         restoreRenderInput(renderInput);
         return;
@@ -2297,7 +2305,9 @@
   /* ------------------------------------------------------------------ */
   /* Quick add                                                           */
   /* ------------------------------------------------------------------ */
+  var transientNotesMode;
   function notesModePref() {
+    if (transientNotesMode) return transientNotesMode;
     try {
       var saved = localStorage.getItem('sp_notes_mode');
       if (saved === 'list') return 'list';
@@ -2310,12 +2320,13 @@
   }
   function setNotesMode(mode) {
     var next = mode === 'list' ? 'list' : 'galaxy';
-    try { localStorage.setItem('sp_notes_mode', next); } catch (e) {}
+    try { localStorage.setItem('sp_notes_mode', next); transientNotesMode = null; }
+    catch (e) { transientNotesMode = next; }
     if (next === 'list' && global.FolioHost && global.FolioHost.pause) global.FolioHost.pause();
     renderView();
   }
 
-  var fastNotesFilter = { q: '', subject: 'all' };
+  var fastNotesFilter = { q: '', subject: 'all', starred: false };
   function renderFastNotesList() {
     var zh = global.I18N.getLang() === 'zh';
     var root = document.createElement('div');
@@ -2329,9 +2340,10 @@
     var titleBox = document.createElement('div');
     var h = document.createElement('h2');
     h.className = 'fastnotes__title';
-    h.textContent = zh ? '笔记 · 极速列表' : 'Notes · Fast List';
+    h.textContent = zh ? '极速列表' : 'Fast List';
     var sub = document.createElement('div');
     sub.className = 'fastnotes__sub';
+    sub.setAttribute('role', 'status');
     titleBox.appendChild(h);
     titleBox.appendChild(sub);
 
@@ -2342,13 +2354,7 @@
     newBtn.className = 'btn btn--sm btn--primary';
     newBtn.textContent = zh ? '+ 新建笔记' : '+ New note';
     newBtn.addEventListener('click', function () { openNoteDialog(null); });
-    var galBtn = document.createElement('button');
-    galBtn.type = 'button';
-    galBtn.className = 'btn btn--sm btn--ghost';
-    galBtn.textContent = zh ? '进入 3D 星图' : 'Open 3D Galaxy';
-    galBtn.addEventListener('click', function () { setNotesMode('galaxy'); });
     actBox.appendChild(newBtn);
-    actBox.appendChild(galBtn);
     topRow.appendChild(titleBox);
     topRow.appendChild(actBox);
     hero.appendChild(topRow);
@@ -2356,7 +2362,7 @@
     var searchInp = document.createElement('input');
     searchInp.type = 'search';
     searchInp.className = 'input fastnotes__search';
-    searchInp.placeholder = zh ? '搜索标题、正文或标签…' : 'Search note titles, body or tags…';
+    searchInp.placeholder = zh ? '搜索笔记、科目或标签' : 'Search notes, subjects or tags';
     searchInp.setAttribute('aria-label', searchInp.placeholder);
     searchInp.value = fastNotesFilter.q;
     searchInp.addEventListener('input', function () {
@@ -2365,9 +2371,26 @@
     });
     hero.appendChild(searchInp);
 
-    var chipRow = document.createElement('div');
-    chipRow.className = 'chips fastnotes__chips';
-    hero.appendChild(chipRow);
+    var filters = document.createElement('div');
+    filters.className = 'fastnotes__filters';
+    var subjectFilter = document.createElement('select');
+    subjectFilter.className = 'input';
+    subjectFilter.setAttribute('aria-label', zh ? '按科目筛选' : 'Filter by subject');
+    subjectFilter.addEventListener('change', function () {
+      fastNotesFilter.subject = subjectFilter.value;
+      drawList();
+    });
+    filters.appendChild(subjectFilter);
+    var starredFilter = document.createElement('button');
+    starredFilter.type = 'button';
+    starredFilter.className = 'btn btn--sm';
+    starredFilter.textContent = zh ? '★ 星标' : '★ Starred';
+    starredFilter.addEventListener('click', function () {
+      fastNotesFilter.starred = !fastNotesFilter.starred;
+      drawList();
+    });
+    filters.appendChild(starredFilter);
+    hero.appendChild(filters);
     root.appendChild(hero);
 
     var listWrap = document.createElement('div');
@@ -2391,7 +2414,7 @@
 
     function openNoteDialog(existing) {
       var isNew = !existing;
-      var note = existing || { title: '', body: '', subjectId: fastNotesFilter.subject !== 'all' && fastNotesFilter.subject !== 'starred' ? fastNotesFilter.subject : '', starred: false, tags: [] };
+      var note = existing || { title: '', body: '', subjectId: fastNotesFilter.subject !== 'all' && fastNotesFilter.subject !== 'unfiled' ? fastNotesFilter.subject : '', starred: fastNotesFilter.starred, tags: [] };
       var form = document.createElement('div');
       form.className = 'formgrid';
       var tf = global.UI.field({ label: zh ? '标题' : 'Title', name: 'title', value: note.title || '', wide: true, autofocus: true, placeholder: zh ? '例如：物理波动光学笔记' : 'e.g. Physics wave optics summary' });
@@ -2402,26 +2425,18 @@
       sfWrap.appendChild(document.createTextNode(zh ? '科目' : 'Subject'));
       var sel = document.createElement('select');
       sel.className = 'input';
-      var opt0 = document.createElement('option');
-      opt0.value = '';
-      opt0.textContent = zh ? '未分类' : 'Unfiled';
-      sel.appendChild(opt0);
+      sel.add(new Option(zh ? '未分类' : 'Unfiled', ''));
+      var subjects = new Map();
       global.Store.activeSubjects().forEach(function (s) {
-        var opt = document.createElement('option');
-        opt.value = 'ps_' + s.id;
-        opt.textContent = global.Store.subjectName ? global.Store.subjectName(s.id) : s.name;
-        sel.appendChild(opt);
+        subjects.set('ps_' + s.id, global.Store.subjectName(s.id));
       });
-      if (note.subjectId && !Array.prototype.some.call(sel.options, function (o) { return o.value === note.subjectId; })) {
-        var resolved = resolveSubject(note.subjectId);
-        if (resolved) {
-          var customOpt = document.createElement('option');
-          customOpt.value = resolved.id;
-          customOpt.textContent = resolved.name;
-          sel.appendChild(customOpt);
-        }
-      }
-      sel.value = note.subjectId || '';
+      global.Store.all('folio_subject').forEach(function (s) {
+        if (!s._del && !subjects.has(s.id)) subjects.set(s.id, s.name);
+      });
+      var current = resolveSubject(note.subjectId);
+      if (current) subjects.set(current.id, current.name);
+      subjects.forEach(function (name, id) { sel.add(new Option(name, id)); });
+      sel.value = current ? current.id : '';
       sfWrap.appendChild(sel);
       form.appendChild(sfWrap);
 
@@ -2445,7 +2460,7 @@
           onClick: function () {
             global.Store.remove('folio_note', existing.id);
             if (global.SYNC && global.SYNC.now) global.SYNC.now();
-            drawChips();
+            drawSubjects();
             drawList();
             return true;
           }
@@ -2469,22 +2484,22 @@
               title: title || (body.split('\n')[0] || 'Untitled').slice(0, 60),
               body: body,
               subjectId: sel.value || '',
-              tags: [],
+              tags: [], kind: 'md', progress: 'todo', mastery: 0, attachments: [],
               starred: !!starChk.checked,
               created: now,
               updated: now
             });
           } else {
-            global.Store.put('folio_note', Object.assign({}, existing, {
+            global.Store.patch('folio_note', existing.id, {
               title: title || existing.title || 'Untitled',
               body: body,
               subjectId: sel.value || '',
               starred: !!starChk.checked,
               updated: now
-            }));
+            });
           }
           if (global.SYNC && global.SYNC.now) global.SYNC.now();
-          drawChips();
+          drawSubjects();
           drawList();
           return true;
         }
@@ -2498,26 +2513,22 @@
       });
     }
 
-    function drawChips() {
-      chipRow.innerHTML = '';
-      var notes = global.Store.all('folio_note').filter(function (n) { return n && !n._del; });
-      sub.textContent = notes.length + (zh ? ' 篇笔记 · 极速原生列表' : ' notes · Instant native list');
-      var makeChip = function (key, label) {
-        return global.UI.chip(label, {
-          kind: fastNotesFilter.subject === key ? 'accent' : 'outline',
-          onClick: function () { fastNotesFilter.subject = key; drawChips(); drawList(); }
-        });
-      };
-      chipRow.appendChild(makeChip('all', (zh ? '全部' : 'All') + ' (' + notes.length + ')'));
-      var starredN = notes.filter(function (n) { return !!n.starred; }).length;
-      if (starredN) chipRow.appendChild(makeChip('starred', '★ ' + (zh ? '星标' : 'Starred') + ' (' + starredN + ')'));
-      global.Store.activeSubjects().forEach(function (s) {
-        var sid = 'ps_' + s.id;
-        var cnt = notes.filter(function (n) { return n.subjectId === sid || n.subjectId === s.id; }).length;
-        if (!cnt) return;
-        var name = global.Store.subjectName ? global.Store.subjectName(s.id) : s.name;
-        chipRow.appendChild(makeChip(sid, name + ' (' + cnt + ')'));
+    // Keep the controls one row tall even with a full timetable.
+    function drawSubjects() {
+      var options = new Map();
+      global.Store.all('folio_note').forEach(function (n) {
+        var subject = resolveSubject(n.subjectId);
+        var id = subject ? subject.id : 'unfiled';
+        var opt = options.get(id) || { name: subject ? subject.name : (zh ? '未分类' : 'Unfiled'), count: 0 };
+        opt.count++;
+        options.set(id, opt);
       });
+      subjectFilter.replaceChildren(new Option(zh ? '全部科目' : 'All subjects', 'all'));
+      options.forEach(function (opt, id) {
+        subjectFilter.add(new Option(opt.name + ' (' + opt.count + ')', id));
+      });
+      if (!options.has(fastNotesFilter.subject)) fastNotesFilter.subject = 'all';
+      subjectFilter.value = fastNotesFilter.subject;
     }
 
     function drawList() {
@@ -2529,21 +2540,22 @@
         return (b.updated || 0) - (a.updated || 0);
       });
       var filtered = notes.filter(function (n) {
-        if (fastNotesFilter.subject === 'starred' && !n.starred) return false;
-        if (fastNotesFilter.subject !== 'all' && fastNotesFilter.subject !== 'starred') {
-          var rawMatch = n.subjectId === fastNotesFilter.subject || ('ps_' + n.subjectId) === fastNotesFilter.subject;
-          if (!rawMatch) return false;
-        }
-        if (!q) return true;
+        if (fastNotesFilter.starred && !n.starred) return false;
+        if (!q && fastNotesFilter.subject === 'all') return true;
         var s = resolveSubject(n.subjectId);
+        if (fastNotesFilter.subject !== 'all' && fastNotesFilter.subject !== (s ? s.id : 'unfiled')) return false;
+        if (!q) return true;
         var hay = [n.title, n.body, (n.tags || []).join(' '), s ? s.name : ''].join(' ').toLowerCase();
         return hay.indexOf(q) >= 0;
       });
 
+      starredFilter.setAttribute('aria-pressed', String(fastNotesFilter.starred));
+      starredFilter.classList.toggle('btn--primary', fastNotesFilter.starred);
+      sub.textContent = filtered.length + (zh ? ' 篇笔记' : filtered.length === 1 ? ' note' : ' notes');
       if (!filtered.length) {
         var empty = document.createElement('div');
         empty.className = 'card card--pad fastnotes__empty';
-        empty.textContent = q || fastNotesFilter.subject !== 'all'
+        empty.textContent = q || fastNotesFilter.starred || fastNotesFilter.subject !== 'all'
           ? (zh ? '没有找到匹配的笔记。' : 'No matching notes.')
           : (zh ? '还没有笔记，点击上方“+ 新建笔记”开始记录。' : 'No notes yet. Tap "+ New note" above to start.');
         listWrap.appendChild(empty);
@@ -2579,17 +2591,19 @@
         starBtn.textContent = n.starred ? '★' : '☆';
         starBtn.title = zh ? '星标切换' : 'Toggle star';
         starBtn.setAttribute('aria-label', starBtn.title);
+        starBtn.setAttribute('aria-pressed', String(!!n.starred));
         starBtn.addEventListener('click', function (e) {
           e.stopPropagation();
-          global.Store.put('folio_note', Object.assign({}, n, { starred: !n.starred, updated: Date.now() }));
+          global.Store.patch('folio_note', n.id, { starred: !n.starred, updated: Date.now() });
           if (global.SYNC && global.SYNC.now) global.SYNC.now();
-          drawChips();
           drawList();
         });
         row.appendChild(starBtn);
         card.appendChild(row);
 
-        var excerpt = String(n.body || '').replace(/\s+/g, ' ').trim();
+        var excerpt = String(n.body || '').slice(0, 600)
+          .replace(/^#{1,6}\s+|^[-*]\s+/gm, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+          .replace(/[_*]+([^_*]+)[_*]+/g, '$1').replace(/\s+/g, ' ').trim();
         if (excerpt) {
           var p = document.createElement('div');
           p.className = 'fastnotes__excerpt';
@@ -2615,13 +2629,13 @@
 
         card.addEventListener('click', function () { openNoteDialog(n); });
         card.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNoteDialog(n); }
+          if (e.target === card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openNoteDialog(n); }
         });
         listWrap.appendChild(card);
       });
     }
 
-    drawChips();
+    drawSubjects();
     drawList();
     return root;
   }
