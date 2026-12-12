@@ -4134,13 +4134,25 @@
     });
     frag.appendChild(wrap);
     if (global.__RELEASES_PARTIAL) {
-      var more = el('div', 'relhead__meta', lang === 'zh' ? '正在载入完整版本历史…' : 'Loading full version history…');
-      more.style.cssText = 'text-align:center;padding:12px 0;opacity:.7;';
+      var failed = global.App && global.App.releaseLoadFailed;
+      var more = el('div', 'relhead__meta', failed
+        ? (lang === 'zh' ? '完整版本历史暂时无法加载。' : 'Full version history is temporarily unavailable.')
+        : (lang === 'zh' ? '正在载入完整版本历史…' : 'Loading full version history…'));
+      more.style.cssText = 'text-align:center;padding:12px 0;opacity:.85;';
       frag.appendChild(more);
       if (global.App && global.App.ensureReleaseLoaded) {
-        global.App.ensureReleaseLoaded(function () {
-          if (global.App && global.App.refresh) global.App.refresh();
-        });
+        function loadHistory() {
+          global.App.releaseLoadFailed = false;
+          global.App.ensureReleaseLoaded(function () {
+            if (global.App && global.App.state.view === 'changelog' && global.App.refresh) global.App.refresh();
+          });
+        }
+        if (failed) {
+          var retry = el('button', 'btn btn--sm', lang === 'zh' ? '重试' : 'Retry');
+          retry.type = 'button';
+          retry.addEventListener('click', function () { retry.disabled = true; loadHistory(); });
+          more.appendChild(retry);
+        } else loadHistory();
       }
     }
     return frag;

@@ -60,7 +60,7 @@
      default (a heavy blur with a lit edge), `deep` is the darker, thicker
      pane. It is a property of the surface, not of a design, so switching
      design does not silently change it. */
-  Theme.GLASS = ['clear', 'frosted', 'deep', 'prism', 'velvet', 'liquid'];
+  Theme.GLASS = ['clear', 'frosted', 'deep', 'prism', 'velvet', 'liquid', 'rim'];
 
   /* Where a picture of the user's own can go. `rail` is the right-hand column
      on a laptop — the cards float on it, so a picture there is visible in the
@@ -725,13 +725,14 @@
 
     var brdAlpha = dark ? Math.min(0.92, 0.12 + 0.34 * ref + 0.34 * pr + 0.18 * tn) : Math.min(0.98, 0.28 + 0.52 * ref + 0.28 * pr + 0.14 * tn);
     var cardBorder = c.borderWidth + 'px solid ' + fmtRgba(brdRgb, c.borderWidth > 0 ? brdAlpha : 0);
+    var depthShadow = '0 ' + (34 * dp).toFixed(1) + 'px ' + (68 * dp).toFixed(1) + 'px ' + (-18 * dp).toFixed(1) + 'px ' + fmtRgba(shRgb, (dark ? 0.84 : 0.26) * dp);
     var shadowParts = [
       'inset 0 2px 1px rgba(255,255,255,' + ((dark ? 0.58 : 0.98) * ref).toFixed(3) + ')',
       'inset ' + bx + 'px ' + by + 'px 1.5px rgba(255,255,255,' + ((dark ? 0.44 : 0.92) * ref).toFixed(3) + ')',
       'inset ' + nbx + 'px ' + nby + 'px 1.5px rgba(255,255,255,' + ((dark ? 0.20 : 0.50) * ref).toFixed(3) + ')',
       'inset 0 -1.5px 2px ' + fmtRgba(shRgb, (dark ? 0.54 : 0.14) * Math.max(0.35, dp)),
       '0 0 0 0.5px ' + (dark ? 'rgba(255,255,255,' + (0.08 + 0.10 * ref).toFixed(3) + ')' : 'rgba(15,23,42,' + (0.075 + 0.04 * dp).toFixed(3) + ')'),
-      '0 ' + (34 * dp).toFixed(1) + 'px ' + (68 * dp).toFixed(1) + 'px ' + (-18 * dp).toFixed(1) + 'px ' + fmtRgba(shRgb, (dark ? 0.84 : 0.26) * dp)
+      depthShadow
     ];
     if (pr > 0.01) {
       shadowParts.push('inset 2.5px 1.5px 0 rgba(56,216,255,' + ((dark ? 0.72 : 0.78) * pr).toFixed(3) + ')');
@@ -741,11 +742,29 @@
     var cardShadow = shadowParts.join(',');
     var cardFilter = 'blur(' + c.blur + 'px) saturate(' + (c.saturation / 100).toFixed(2) + ') brightness(' + (c.brightness / 100).toFixed(2) + ')';
 
+    var rimGlass = c.glass === 'rim';
+    // Inset offsets light the rounded bevel without putting a layer over the pane.
+    // The slider's compass starts at the top and rotates clockwise.
+    function rimShadow(width) {
+      var x = -Math.sin(rad) * width;
+      var y = Math.cos(rad) * width;
+      return [
+        'inset ' + x.toFixed(2) + 'px ' + y.toFixed(2) + 'px .8px ' +
+          fmtRgba(mixC({ r: 255, g: 255, b: 255 }, ac1, 0.25 * pr), (dark ? 0.82 : 1) * ref),
+        'inset ' + (-x * 0.65).toFixed(2) + 'px ' + (-y * 0.65).toFixed(2) + 'px .8px ' +
+          fmtRgba(mixC({ r: 225, g: 239, b: 255 }, ac2, 0.35 * pr), (dark ? 0.24 : 0.40) * ref),
+        'inset ' + (-x).toFixed(2) + 'px ' + (-y).toFixed(2) + 'px 2px ' +
+          fmtRgba(shRgb, (dark ? 0.42 : 0.21) * dp * ref)
+      ].join(',');
+    }
+    var rim = rimGlass ? rimShadow(1.5 + c.borderWidth * 0.5) : 'none';
+    set('--lg-control-rim', rimGlass ? rimShadow(1.1) : 'none');
+
     set('--lg-card-bg', fmtRgba(baseRgb, op));
-    set('--lg-card-sheen', cardSheen);
-    set('--lg-card-before', cardBefore);
-    set('--lg-card-border', cardBorder);
-    set('--lg-card-shadow', cardShadow);
+    set('--lg-card-sheen', rimGlass ? 'none' : cardSheen);
+    set('--lg-card-before', rimGlass ? 'none' : cardBefore);
+    set('--lg-card-border', rimGlass ? c.borderWidth + 'px solid ' + fmtRgba(brdRgb, dark ? 0.18 : 0.38) : cardBorder);
+    set('--lg-card-shadow', rimGlass ? rim + ',' + depthShadow : cardShadow);
     set('--lg-card-filter', cardFilter);
     set('--lg-toast-bg', fmtRgba(baseRgb, Math.max(op, dark ? 0.36 : 0.38)));
     var galSheenParts = [
@@ -764,18 +783,19 @@
       galSheenParts.push('radial-gradient(90% 60% at ' + lx + '% ' + ly + '%,rgba(68,218,255,' + (0.34 * pr).toFixed(3) + ') 0%,rgba(255,255,255,0) 68%)');
       galSheenParts.push('radial-gradient(88% 64% at ' + ox + '% ' + oy + '%,' + fmtRgba(ac2, 0.34 * pr) + ' 0%,rgba(218,122,255,' + (0.22 * pr).toFixed(3) + ') 34%,rgba(255,255,255,0) 68%)');
     }
+    var galaxyDepthShadow = '0 ' + (30 * dp).toFixed(1) + 'px ' + (64 * dp).toFixed(1) + 'px ' + (-18 * dp).toFixed(1) + 'px rgba(0,0,0,' + (0.84 * dp).toFixed(3) + ')';
     var galShadowParts = [
       'inset 0 1.5px 0.5px rgba(255,255,255,' + (0.58 * ref).toFixed(3) + ')',
       'inset ' + bx + 'px ' + by + 'px 1px rgba(255,255,255,' + (0.40 * ref).toFixed(3) + ')',
-      '0 ' + (30 * dp).toFixed(1) + 'px ' + (64 * dp).toFixed(1) + 'px ' + (-18 * dp).toFixed(1) + 'px rgba(0,0,0,' + (0.84 * dp).toFixed(3) + ')'
+      galaxyDepthShadow
     ];
     if (pr > 0.01) {
       galShadowParts.push('inset 2.5px 1.5px 0 rgba(56,216,255,' + (0.58 * pr).toFixed(3) + ')');
       galShadowParts.push('inset -2.5px -2px 0 rgba(214,118,255,' + (0.50 * pr).toFixed(3) + ')');
     }
     set('--lg-galaxy-bar-bg', fmtRgba(galRgb, Math.max(op * 0.86, 0.34)));
-    set('--lg-galaxy-bar-sheen', galSheenParts.join(','));
-    set('--lg-galaxy-bar-shadow', galShadowParts.join(','));
+    set('--lg-galaxy-bar-sheen', rimGlass ? 'none' : galSheenParts.join(','));
+    set('--lg-galaxy-bar-shadow', rimGlass ? rim + ',' + galaxyDepthShadow : galShadowParts.join(','));
     set('--lg-galaxy-bar-border', c.borderWidth + 'px solid ' + fmtRgba(mixC({ r: 226, g: 236, b: 255 }, ac1, tn * 0.44), c.borderWidth > 0 ? Math.min(0.88, 0.16 + 0.32 * ref + 0.30 * pr) : 0));
     set('--lg-task-bg', fmtRgba(baseRgb, Math.max(op * 0.72, dark ? 0.12 : 0.24)));
     set('--lg-task-border', Math.max(0.5, c.borderWidth * 0.85).toFixed(2) + 'px solid ' + fmtRgba(brdRgb, c.borderWidth > 0 ? Math.min(0.88, 0.18 + 0.38 * ref + 0.24 * pr) : 0));
@@ -1031,7 +1051,8 @@
         deep:    { blur: 42, opacity: 78, saturation: 155, brightness: 94,  radius: 26, reflection: 68, angle: 130, tint: 18, prism: 0,  borderWidth: 1,   depth: 74, grain: 8 },
         prism:   { blur: 20, opacity: 18, saturation: 235, brightness: 106, radius: 30, reflection: 98, angle: 120, tint: 24, prism: 96, borderWidth: 1.5, depth: 78, grain: 0 },
         velvet:  { blur: 40, opacity: 74, saturation: 122, brightness: 99,  radius: 20, reflection: 22, angle: 138, tint: 16, prism: 0,  borderWidth: 1,   depth: 44, grain: 52 },
-        liquid:  { blur: 14, opacity: 14, saturation: 190, brightness: 105, radius: 32, reflection: 100,angle: 122, tint: 4,  prism: 12, borderWidth: 1.5, depth: 72, grain: 0 }
+        liquid:  { blur: 14, opacity: 14, saturation: 190, brightness: 105, radius: 32, reflection: 100,angle: 122, tint: 4,  prism: 12, borderWidth: 1.5, depth: 72, grain: 0 },
+        rim:     { blur: 22, opacity: 36, saturation: 145, brightness: 100, radius: 26, reflection: 85, angle: 315, tint: 3, prism: 0, borderWidth: 1, depth: 48, grain: 0 }
       };
       patch = Object.assign({}, depths[patch.glass] || depths.frosted, patch);
     }

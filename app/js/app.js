@@ -3595,22 +3595,21 @@
     stage.appendChild(pcard);
     b.appendChild(stage);
 
-    /* 2. Six Curated Designer Material Presets */
+    /* 2. Material presets */
     var cur = liveCfg.glass || 'clear';
     var row = document.createElement('div');
     row.className = 'glasspick glasspick--studio';
-    [['clear', 'glass_clear'], ['frosted', 'glass_frosted'], ['deep', 'glass_deep'],
-     ['prism', 'glass_prism'], ['velvet', 'glass_velvet'], ['liquid', 'glass_liquid']].forEach(function (o) {
+    global.Theme.GLASS.forEach(function (material) {
       var btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'glasspick__btn' + (cur === o[0] ? ' is-active' : '');
-      btn.setAttribute('data-glass', o[0]);
+      btn.className = 'glasspick__btn' + (cur === material ? ' is-active' : '');
+      btn.setAttribute('data-glass', material);
       var sw = global.Views.el('span', 'glasspick__swatch');
       sw.appendChild(global.Views.el('i', ''));
       btn.appendChild(sw);
-      btn.appendChild(global.Views.el('span', 'glasspick__name', T(o[1])));
+      btn.appendChild(global.Views.el('span', 'glasspick__name', T('glass_' + material)));
       btn.addEventListener('click', function () {
-        global.Theme.set({ glass: o[0] });
+        global.Theme.set({ glass: material });
         render();
         global.UI.toast(T('glass_applied'), 'ok');
       });
@@ -3629,6 +3628,7 @@
       var rec = {
         id: 'cg_' + Date.now(),
         name: 'Look ' + (saved.length + 1),
+        glass: now.glass,
         blur: now.blur, opacity: now.opacity, saturation: now.saturation, brightness: now.brightness,
         radius: now.radius, reflection: now.reflection, angle: now.angle, tint: now.tint,
         prism: now.prism, borderWidth: now.borderWidth, depth: now.depth, grain: now.grain
@@ -3669,7 +3669,7 @@
         var applyB = global.Views.el('button', 'glassstudio__savedapply', rec.name + SEP(' · ') + rec.blur + 'px/' + rec.opacity + '%');
         applyB.type = 'button';
         applyB.addEventListener('click', function () {
-          var patch = Object.assign({}, rec); delete patch.id; delete patch.name;
+          var patch = Object.assign(cur === 'rim' ? { glass: 'clear' } : {}, rec); delete patch.id; delete patch.name;
           global.Theme.set(patch);
           render();
           global.UI.toast(T('glass_applied'), 'ok');
@@ -3728,6 +3728,7 @@
         var input = document.createElement('input');
         input.type = 'range'; input.min = String(opt[2]); input.max = String(opt[3]); input.step = String(opt[4]);
         input.value = String(liveCfg[opt[0]]);
+        input.disabled = cur === 'rim' && opt[0] === 'grain';
         input.setAttribute('aria-label', T(opt[1])); input.setAttribute('data-glass-param', opt[0]);
         var val = global.Views.el('output', 'glassfine__value', input.value + opt[5]);
         input.addEventListener('input', function () {
@@ -6478,12 +6479,18 @@
       var sc = document.createElement('script');
       sc.src = href;
       sc.async = true;
+      var finished = false;
+      var timeout = setTimeout(function () { finish(false); }, 12000);
       var finish = function (ok) {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timeout);
+        if (!ok) sc.remove();
         st.loading = false;
         var q = st.queue.splice(0, st.queue.length);
         q.forEach(function (fn) { try { fn(ok); } catch (e2) {} });
       };
-      sc.onload = function () { finish(true); };
+      sc.onload = function () { finish(readyCheck()); };
       sc.onerror = function () { finish(false); };
       document.head.appendChild(sc);
     } catch (err) {
@@ -6504,8 +6511,9 @@
 
   App.ensureReleaseLoaded = function (cb) {
     loadChunkOnce('release', 'js/halcyon-release.js', function () {
-      return !global.__RELEASES_PARTIAL;
+      return !global.__RELEASES_PARTIAL || (Array.isArray(global.RELEASES) && global.RELEASES.length > 1);
     }, function (ok) {
+      App.releaseLoadFailed = !ok;
       if (ok) global.__RELEASES_PARTIAL = false;
       if (typeof cb === 'function') cb(ok);
     });

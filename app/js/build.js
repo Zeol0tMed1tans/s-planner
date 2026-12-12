@@ -12,5 +12,5 @@
  *
  * BUMP THIS whenever the app's behaviour or appearance changes.
  */
-window.APP_BUILD = '2026-12-12.138';
-window.APP_VERSION = 'V9.2.0';
+window.APP_BUILD = '2026-12-12.139';
+window.APP_VERSION = 'V9.2.1';

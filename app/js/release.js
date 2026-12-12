@@ -5,9 +5,35 @@
  */
 (function (global) {
   'use strict';
-  global.APP_VERSION = "V9.2.0";
+  global.APP_VERSION = "V9.2.1";
   global.APP_CHANNEL = 'release';
   global.RELEASES = [
+{
+      "build": "2026-12-12.139",
+      "version": "V9.2.1",
+      "date": "2026-12-12",
+      "channel": "release",
+      "title": {
+        "en": "V9.2.1: Galaxy placement, Rim Glass and layout fixes",
+        "zh": "V9.2.1：星图布局、光边玻璃与界面修复"
+      },
+      "notes": {
+        "en": [
+          "Place subject stars within the rendered Andromeda field and keep phone labels close to their anchors.",
+          "Add a direct Galaxy Fly action with the existing return controls.",
+          "Add Rim Glass with an evenly translucent centre and directional edge reflections.",
+          "Restore equal spacing around the context rail and readable Fast List text in Bright mode.",
+          "Release notes recover from failed history downloads and offer a retry instead of loading indefinitely."
+        ],
+        "zh": [
+          "科目星体跟随实际渲染的仙女座星场，手机标签保持在星体附近。",
+          "加入星系飞行快捷入口并保留返回功能。",
+          "新增光边玻璃，中心均匀半透明，边缘高光随光线角度变化。",
+          "恢复右侧面板两侧对称间距及亮色模式极速列表文字对比度。",
+          "版本历史加载失败时显示重试按钮，不再无限等待。"
+        ]
+      }
+    },
     {
       "build": "2026-12-12.138",
       "version": "V9.2.0",
@@ -3764,4 +3790,5 @@
       }
     }
   ];
+  global.__RELEASES_PARTIAL = false;
 })(window);

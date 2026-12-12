@@ -1,23 +1,19 @@
 {
-  "build": "2026-12-12.138",
-  "version": "V9.2.0",
+  "build": "2026-12-12.139",
+  "version": "V9.2.1",
   "published": "2026-12-12",
   "notes": [
-    "Timetable imports link repeated lessons to one subject, preserve alternating weeks and read bilingual printed grids. A timetable edit updates shared teacher and room details. Clearing lessons asks which entries to remove.",
-    "Galaxy uses the desktop Andromeda star field on phones, with spaced subject labels and no connecting lines. Fast List opens without 3D and combines subject and starred filters.",
-    "Fixed the Galaxy quick-action bar on phones so the Blur/Glow toggle pill never overflows or clips off the right edge.",
-    "The full-screen phone menu has a centred close button. GNOME keeps Notes controls readable while loading and gives longer navigation labels more room.",
-    "Added a Finished tab directly inside Homework / To-Do for one-tap access on mobile.",
-    "The Update Center previews the running version and its release notes.",
-    "Hardened date parsing and background resume handling so mobile devices never drift or snap back to ancient dates, and restored the Today button in the mobile calendar toolbar along with swipe gestures and interactive Today summary pills."
+    "Place subject stars within the rendered Andromeda field and keep phone labels close to their anchors.",
+    "Add a direct Galaxy Fly action with the existing return controls.",
+    "Add Rim Glass with an evenly translucent centre and directional edge reflections.",
+    "Restore equal spacing around the context rail and readable Fast List text in Bright mode.",
+    "Release notes recover from failed history downloads and offer a retry instead of loading indefinitely."
   ],
   "notesZh": [
-    "课表导入可识别双语表格和单双周，同一科目的课时共用资料。编辑课表后教师和教室同步更新，移除前可选择本课时或本科目全部课时。",
-    "手机端星图使用与电脑相同的仙女座星场，科目标签自动避让且不显示连线。极速列表无需加载星图，支持按科目和星标组合筛选。",
-    "修复了手机端星系快捷栏右侧“模糊/星光”按钮溢出裁切的问题。",
-    "手机菜单全屏显示，关闭图标居中。GNOME 下笔记加载时按钮清晰可见，较长的导航标签也有更多空间。",
-    "在作业/待办顶部新增“已完成”标签页，手机端一键切换。",
-    "移除过时的 V8.7 预览页按钮，改用轻量的更新完成提示。",
-    "加固日期解析与后台恢复机制，彻底防止手机端日历意外跳回旧年份；恢复手机端“今天”按钮、支持左右滑动切月与可点击的今日摘要。"
+    "科目星体跟随实际渲染的仙女座星场，手机标签保持在星体附近。",
+    "加入星系飞行快捷入口并保留返回功能。",
+    "新增光边玻璃，中心均匀半透明，边缘高光随光线角度变化。",
+    "恢复右侧面板两侧对称间距及亮色模式极速列表文字对比度。",
+    "版本历史加载失败时显示重试按钮，不再无限等待。"
   ]
 }

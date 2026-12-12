@@ -3129,7 +3129,7 @@ body::after {
 .rail { position: relative; isolation: isolate; }
 [data-art-rail] .rail::before {
   content: '';
-  position: absolute; inset: -16px 0 -20px -14px;
+  position: absolute; inset: -16px -14px -20px -14px;
   z-index: 0;
   pointer-events: none;
   background-image: var(--rail-art);
@@ -7831,7 +7831,7 @@ html[data-theme="dark"] .glassstudio__chip {
 }
 .glasspick--studio {
   display: grid !important;
-  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
   gap: 8px !important;
 }
 .settings-panels .glasspick--studio .glasspick__btn,
@@ -7889,7 +7889,11 @@ html[data-theme="dark"] .glasspick--studio .glasspick__btn.is-active {
   .glassstudio .glassfine__row {
     grid-template-columns: minmax(0, 1fr) 46px;
   }
-  .glassstudio__actions {
+  .glasspick__btn[data-glass="rim"] .glasspick__swatch i {
+  background: rgba(255, 255, 255, .30) !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, .94), inset -1px -1px 1px rgba(24, 40, 70, .32) !important;
+}
+.glassstudio__actions {
     display: grid !important;
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     gap: 6px !important;
@@ -9678,3 +9682,27 @@ html[data-theme="dark"] .guide-card {
 /* A background reminder cannot cover the active dialog's controls. Keep validation errors readable. */
 body:has(#modalRoot .dlg.is-in) #toastRoot .toast:not(.toast--error):not(.toast--warn) { visibility: hidden; }
 body:has(#modalRoot .dlg.is-in) #toastRoot .toast { pointer-events: none; }
+
+/* Rim Glass keeps the translucency and confines lighting to the component edges. */
+html[data-theme][data-surface="glass"][data-glass="rim"] body :is(.segmented,.btn-group,.iconbtn,.btn:not(.btn--primary):not(.btn--danger):not(.btn--ghost):not(.btn--soft),.task__subject,.task__meta .chip,.glassstudio__chip) {
+  background-image: none !important;
+  box-shadow: var(--lg-control-rim, none) !important;
+}
+html[data-theme][data-surface="glass"][data-glass="rim"] body .cover::after {
+  background-image: none !important;
+}
+
+/* Galaxy navigation is always dark, even when the rest of the planner is Bright. */
+html[data-theme][data-surface] body[data-view="folio"][data-notes-mode="galaxy"] #app #topbar #notes-mode-btn {
+  color: #f7f9ff !important;
+  background-color: rgba(34,48,82,.9) !important;
+  border-color: rgba(190,212,255,.36) !important;
+  font-weight: 650;
+  text-shadow: none;
+}
+html[data-theme][data-surface="glass"][data-glass="rim"] body[data-view="folio"][data-notes-mode="galaxy"] :is(.topbar,.tabbar,.sidebar,.iconbtn,#notes-mode-btn) {
+  background-image: none !important;
+}
+html[data-theme][data-surface="glass"][data-glass="rim"] body[data-view="folio"][data-notes-mode="galaxy"] #topbar #notes-mode-btn {
+  box-shadow: var(--lg-control-rim, none) !important;
+}
