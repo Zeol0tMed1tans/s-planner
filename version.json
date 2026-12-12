@@ -1,8 +1,9 @@
 {
-  "build": "2026-12-11.119",
+  "build": "2026-12-12.129",
   "version": "V9.1.0",
-  "published": "2026-12-11",
+  "published": "2026-12-12",
   "notes": [
+    "Timetable imports link repeated lessons to one subject, preserve alternating weeks and read bilingual printed grids. A timetable edit updates shared teacher and room details. Clearing lessons asks which entries to remove.",
     "Added an Interface Style setting. GNOME is a flat, plain look; the original S-Planner look stays the default. The choice is saved on each device.",
     "Importing a timetable from a photo is faster: an upright photo takes about 3 seconds instead of 7. The text recogniser now ships with the app, so import also works offline.",
     "Notes no longer keeps the graphics card busy. The galaxy stops drawing when it is hidden, and draws less when nothing moves.",
@@ -21,6 +22,7 @@
     "Release notes are now written in plain language."
   ],
   "notesZh": [
+    "课表导入可识别双语表格和单双周，同一科目的课时共用资料。编辑课表后教师和教室同步更新，移除前可选择本课时或本科目全部课时。",
     "新增“界面风格”设置。GNOME 是简洁平直的外观；默认仍是原来的 S-Planner 外观。每台设备分别保存这个选择。",
     "用照片导入课表更快了：正放的照片约 3 秒完成，原来约 7 秒。文字识别引擎随应用提供，离线也能导入。",
     "笔记不再一直占用显卡。星系隐藏时停止绘制，画面不动时绘制次数也更少。",

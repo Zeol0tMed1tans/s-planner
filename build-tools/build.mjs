@@ -7,7 +7,7 @@
  *
  * What it produces, from the readable sources:
  *   js/halcyon-bundle.js   every js/*.js the shell needs at boot, in load order
- *   css/app.min.css        css/app.css minified
+ *   css/app.min.css        app.css and the scoped GNOME rules, minified
  *   css/gnome.min.css      css/gnome.css minified (the opt-in GNOME skin)
  * (wasm/sp_core*.wasm are built separately by `npm run wasm`.)
  * and it stamps one build id into js/build.js, index.html, sw.js and
@@ -22,7 +22,8 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import * as esbuild from 'esbuild';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = process.argv.includes('--app') ? join(REPO, 'app') : REPO;
 const CHECK = process.argv.includes('--check');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
 const write = (p, s) => { if (!CHECK) writeFileSync(join(ROOT, p), s); };
@@ -108,7 +109,10 @@ async function main() {
     .replace(/APP_VERSION\s*=\s*'[^']*'/, "APP_VERSION = '" + version + "'");
   write('js/build.js', buildJs);
 
-  const sources = HALCYON.map((p) => {
+  const split = existsSync(join(ROOT, 'js/halcyon-tools.js'));
+  const lazy = ['shsid-gpa','scicalc','tools','tools-math','tools-learn','tools-extra','transfer','timetable-parse','timetable-ocr','timetable-import'].map(name => 'js/' + name + '.js');
+  const boot = split ? HALCYON.filter(p => !lazy.includes(p)) : HALCYON;
+  const sources = boot.map((p) => {
     if (p === '@release') return releaseStub(rel, stamp);
     if (p === 'js/build.js') return buildJs;
     if (!existsSync(join(ROOT, p))) throw new Error('missing source ' + p);
@@ -116,7 +120,7 @@ async function main() {
   });
   /* Each module is a self-contained IIFE; the semicolons keep one module's
      trailing expression from swallowing the next one's leading paren. */
-  const joined = sources.map((s, i) => '/* ' + HALCYON[i] + ' */\n;' + s + '\n;').join('\n');
+  const joined = sources.map((s, i) => '/* ' + boot[i] + ' */\n;' + s + '\n;').join('\n');
 
   const js = await esbuild.transform(joined, {
     loader: 'js', minify: true, target: 'es2015', charset: 'utf8', legalComments: 'none',
@@ -131,22 +135,37 @@ async function main() {
     loader: 'css', minify: true, target: ['chrome111', 'safari16.4', 'firefox121'], charset: 'utf8',
   });
 
+  const shellCss = '/* sp-build: ' + stamp + ' */\n' + css.code + gnomeCss.code;
+
   if (CHECK) {
     const oldLen = read('js/halcyon-bundle.js').length;
     console.log('halcyon-bundle.js  built ' + js.code.length + ' B, committed ' + oldLen + ' B');
-    console.log('app.min.css        built ' + css.code.length + ' B, committed ' + read('css/app.min.css').length + ' B');
+    console.log('app.min.css        built ' + shellCss.length + ' B, committed ' + read('css/app.min.css').length + ' B');
     console.log('gnome.min.css      built ' + gnomeCss.code.length + ' B, committed ' +
       (existsSync(join(ROOT, 'css/gnome.min.css')) ? read('css/gnome.min.css').length + ' B' : 'none'));
     return;
   }
 
+  if (split) {
+    const tools = await esbuild.transform(lazy.map(read).join('\n;\n'), {
+      loader: 'js', minify: true, target: 'es2015', charset: 'utf8', legalComments: 'none'
+    });
+    write('js/halcyon-tools.js', tools.code);
+    write('js/halcyon-release.js', read('js/release.js'));
+  }
   write('js/halcyon-bundle.js', js.code);
-  write('css/app.min.css', css.code);
+  write('css/app.min.css', shellCss);
   write('css/gnome.min.css', gnomeCss.code);
 
-  write('index.html', read('index.html').replace(/\?v=[0-9]{4}-[0-9]{2}-[0-9]{2}\.[0-9]+/g, '?v=' + stamp));
+  for (const entry of ['index.html', 'backup.html'].filter((p) => existsSync(join(ROOT, p)))) {
+    write(entry, read(entry).replace(/\?v=[0-9]{4}-[0-9]{2}-[0-9]{2}\.[0-9]+/g, '?v=' + stamp));
+  }
   const swTag = 'sp-' + version.toLowerCase().replace(/[^a-z0-9]/g, '') + '-' + stamp.replace(/[^0-9]/g, '');
-  write('sw.js', read('sw.js').replace(/var VERSION = '[^']*';/, "var VERSION = '" + swTag + "';"));
+  write('sw.js', read('sw.js')
+    .replace(/var BUILD = '[^']*';/, "var BUILD = '" + stamp + "';")
+    .replace(/var VERSION = '[^']*';/, "var VERSION = '" + swTag + "';"));
+
+  write('planner-sw.js', read('planner-sw.js').replace(/'\d{4}-\d{2}-\d{2}\.\d+'/g, "'" + stamp + "'"));
 
   const vj = JSON.parse(read('version.json'));
   vj.build = stamp;
@@ -156,7 +175,7 @@ async function main() {
   vj.notesZh = (rel.RELEASES[0].notes && rel.RELEASES[0].notes.zh) || vj.notesZh;
   write('version.json', JSON.stringify(vj, null, 2) + '\n');
 
-  console.log('build ' + stamp + '  halcyon-bundle.js ' + (js.code.length / 1024).toFixed(0) + ' KB  app.min.css ' + (css.code.length / 1024).toFixed(0) + ' KB  gnome.min.css ' + (gnomeCss.code.length / 1024).toFixed(0) + ' KB');
+  console.log('build ' + stamp + '  halcyon-bundle.js ' + (js.code.length / 1024).toFixed(0) + ' KB  app.min.css ' + (shellCss.length / 1024).toFixed(0) + ' KB  gnome.min.css ' + (gnomeCss.code.length / 1024).toFixed(0) + ' KB');
 }
 
 main().catch((e) => { console.error(e.message || e); process.exit(1); });

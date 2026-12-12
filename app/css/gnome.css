@@ -2,8 +2,8 @@
    S-Planner: GNOME skin (libadwaita look)
 
    Opt-in. Every rule is scoped to html[data-skin="gnome"], so the default
-   S-Planner look is untouched and this file costs nothing until it is
-   loaded. It is loaded after app.css and overrides it in place, which keeps
+   S-Planner look is untouched. The build includes these rules after
+   app.css so the skin can switch immediately, including offline. This keeps
    the layout of the 41 study tools working without re-writing them.
 
    Why !important appears so often: app.css carries ~900 !important
@@ -2040,4 +2040,49 @@ html[data-skin="gnome"]:not(#_) .focusdock {
     font-size: 11.5px !important;
     min-height: 30px !important;
   }
+/* Galaxy uses a dark canvas in both themes. Its surrounding GNOME bars
+   use the window palette, including the title and the search glyph. */
+html[data-skin="gnome"] body[data-view="folio"] {
+  --notes-bar-text: var(--gn-window-fg);
+  --notes-bar-muted: var(--gn-window-fg);
+}
+html[data-skin="gnome"] body[data-view="folio"]:not([data-notes-mode="galaxy"]) #topbar :is(#topbar-title, .iconbtn svg) {
+  color: var(--gn-window-fg) !important;
+}
+
+@media (max-width: 360px) {
+  html[data-skin="gnome"]:not(#_) #tabbar { gap: 0 !important; padding-inline: 2px !important; }
+  html[data-skin="gnome"]:not(#_) #tabbar button span { font-size: 11px !important; }
+}
+
+@media (max-width: 720px) {
+  html[data-skin="gnome"] { --gn-header-h: calc(48px + env(safe-area-inset-top, 0px)) !important; }
+  html[data-skin="gnome"]:not(#_) #app #topbar {
+    padding: calc(2px + env(safe-area-inset-top, 0px)) max(4px, env(safe-area-inset-right)) 2px max(4px, env(safe-area-inset-left)) !important;
+    gap: 2px !important;
+  }
+  html[data-skin="gnome"]:not(#_) #topbar .topbar__grow { display: none !important; }
+  html[data-skin="gnome"]:not(#_) #topbar .topbar__titles { min-width: 0; height: auto; }
+  html[data-skin="gnome"]:not(#_) #topbar :is(.iconbtn, .searchbox) {
+    flex: 0 0 44px !important;
+    width: 44px !important;
+    min-width: 44px !important;
+    max-width: 44px !important;
+    height: 44px !important;
+    padding: 0 !important;
+  }
+  html[data-skin="gnome"]:not(#_) body[data-orbit-note="true"] :is(#topbar, #tabbar) { display: none !important; }
+}
+
+html[data-skin="gnome"]:not(#_) .tt__cell .tt__subject::before { display: none; }
+
+html[data-skin="gnome"]:not(#_) .ttday__row { padding-block: 0 !important; }
+html[data-skin="gnome"]:not(#_) .ttday__row .ttday__sub {
+  border-inline-start: 3px solid var(--lesson-color) !important;
+  padding-block: 7px !important;
+}
+html[data-skin="gnome"]:not(#_) .ttday__row .ttday__sub::before { display: none; }
+
+html[data-skin="gnome"]:not(#_) body[data-view="folio"][data-notes-mode="galaxy"] #topbar :is(#topbar-title, .iconbtn, .iconbtn svg) {
+  color: #f7f9ff !important;
 }

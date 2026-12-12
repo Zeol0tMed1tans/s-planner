@@ -4,7 +4,7 @@
  */
 (function(e) {
   "use strict";
-  var t = [ [ /^(mon|monday)\.?$/i, 0 ], [ /^(tue|tues|tuesday)\.?$/i, 1 ], [ /^(wed|weds|wednesday)\.?$/i, 2 ], [ /^(thu|thur|thurs|thursday)\.?$/i, 3 ], [ /^(fri|friday)\.?$/i, 4 ], [ /^(sat|saturday)\.?$/i, 5 ], [ /^(sun|sunday)\.?$/i, 6 ], [ /^(一|周一|星期一|周1|星期1)$/, 0 ], [ /^(二|周二|星期二|周2|星期2)$/, 1 ], [ /^(三|周三|星期三|周3|星期3)$/, 2 ], [ /^(四|周四|星期四|周4|星期4)$/, 3 ], [ /^(五|周五|星期五|周5|星期5)$/, 4 ], [ /^(六|周六|星期六|周6|星期6)$/, 5 ], [ /^(日|天|周日|周天|星期日|星期天)$/, 6 ] ], n = /^(\d{1,2})[:：.](\d{2})\s*[-–—~至]?\s*(\d{1,2})?[:：.]?(\d{2})?/, a = /(?:楼|栋|馆|室|教室|实验室|Room|ROOM|room|Lab|LAB|lab|Hall|HALL|hall|Gym|Class)s*[A-Za-z]?\d{0,4}|\b[A-Za-z]\d{2,4}\b/;
+  var t = [ [ /^(mon|monday)\.?$/i, 0 ], [ /^(tue|tues|tuesday)\.?$/i, 1 ], [ /^(wed|weds|wednesday)\.?$/i, 2 ], [ /^(thu|thur|thurs|thursday)\.?$/i, 3 ], [ /^(fri|friday)\.?$/i, 4 ], [ /^(sat|saturday)\.?$/i, 5 ], [ /^(sun|sunday)\.?$/i, 6 ], [ /^(一|周一|星期一|周1|星期1)$/, 0 ], [ /^(二|周二|星期二|周2|星期2)$/, 1 ], [ /^(三|周三|星期三|周3|星期3)$/, 2 ], [ /^(四|周四|星期四|周4|星期4)$/, 3 ], [ /^(五|周五|星期五|周5|星期5)$/, 4 ], [ /^(六|周六|星期六|周6|星期6)$/, 5 ], [ /^(日|天|周日|周天|星期日|星期天)$/, 6 ] ], n = /^(\d{1,2})[:：.](\d{2})\s*[-–—~至]?\s*(\d{1,2})?[:：.]?(\d{2})?/, a = /(?:楼|栋|馆|室|教室|实验室|Room|ROOM|room|Lab|LAB|lab|Hall|HALL|hall|Gym|Class)\s*[A-Za-z]?\d{0,4}|\b[A-Za-z]\d{2,4}\b/;
   function r(e) {
     var t = i(e);
     return /(?:^|\s)(单|单周|odd)(?:\s|$)/i.test(t) ? "A" : /(?:^|\s)(双|双周|even)(?:\s|$)/i.test(t) ? "B" : "";
@@ -62,7 +62,7 @@
           return {
             s: i(e.s),
             x: e.x,
-            y: e.y,
+            y: t.ocr ? e.y : e.y - (e.h || 0) * .35,
             w: e.w || 0,
             h: e.h || 0,
             confidence: e.confidence
@@ -258,6 +258,15 @@
                       var o = r(e);
                       (!o || (t = o, e = e.replace(/(?:^|\s)(单|双|单周|双周|odd|even)(?:\s|$)/gi, " ").trim())) && (!a.test(e) || n ? i.push(e) : n = e.replace(/\s+/g, " "));
                     }), i.length || n) {
+                      // Join line-wrapped qualifiers before separating subject, translation and teacher.
+                      var joined = [];
+                      i.forEach(function (line) {
+                        var last = joined[joined.length - 1];
+                        if (last && /[(（][^()（）]*$/.test(last)) {
+                          joined[joined.length - 1] += (/^[A-Za-z]/.test(line) ? ' ' : '') + line;
+                        } else joined.push(line);
+                      });
+                      i = joined;
                       for (var o = "", l = "", s = i.length - 1; s >= 0; s--) if (c(i[s])) {
                         o = i[s], s > 0 && /^[A-Za-z][A-Za-z .]+$/.test(i[s]) && /^[A-Za-z][A-Za-z .]+$/.test(i[s - 1]) && i[s - 1].split(" ").length >= 2 && (l = i[s - 1], 
                         o = l + " " + i[s], s--);

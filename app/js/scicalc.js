@@ -814,7 +814,7 @@
     if (!clean.length) throw new Error('Syntax ERROR');
     for (var i = 0; i < clean.length; i++) if (digits.indexOf(clean[i]) < 0) throw new Error('Syntax ERROR');
     var v = parseInt(clean, base);
-    if (isNaN(v)) throw new Error('Syntax ERROR');
+    if (!Number.isSafeInteger(v)) throw new Error('Math ERROR');
     return neg ? -v : v;
   };
 

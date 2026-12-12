@@ -1,0 +1,5 @@
+{
+  "name": "s-planner-release-checks",
+  "private": true,
+  "devDependencies": { "playwright-core": "1.60.0" }
+}

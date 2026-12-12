@@ -2105,14 +2105,7 @@
     return out;
   };
 
-  /* V8.1.20 — a subject's teacher/room and its timetable lessons must stay
-     identical. Push the new values into every lesson of the subject whose
-     current value is EMPTY (it was showing the subject value through the
-     fallback) or EQUALS the old subject value (a stale explicit copy).
-     Lessons holding a genuinely different value are one-off overrides and
-     are left alone. Applies across every week variant (all / A / B), so an
-     alternating-week lesson can never drift from its every-week siblings.
-     Returns the number of lesson rows updated. */
+  /* Subject metadata is shared across every timetable entry, including alternating weeks. */
   Store.syncLessonsWithSubject = function (subjectId, prev, next) {
     if (!subjectId || !next) return 0;
     prev = prev || {};
@@ -2123,9 +2116,7 @@
       ['teacher', 'room'].forEach(function (key) {
         var nv = String(next[key] || '').trim();
         var cur = String(e[key] || '').trim();
-        var pv = String(prev[key] || '').trim();
-        if (cur === nv) return;
-        if (cur === '' || cur === pv) patch[key] = nv;
+        if (cur !== nv) patch[key] = nv;
       });
       if (Object.keys(patch).length) {
         Store.patch('timetable', e.id, patch);
@@ -2144,7 +2135,7 @@
     var subj = Store.subjectById(subjectId);
     if (!subj) return 0;
     var prev = { teacher: subj.teacher || '', room: subj.room || '' };
-    Store.patch('subjects', subj.id, {
+    if (prev.teacher !== next.teacher || prev.room !== next.room) Store.patch('subjects', subj.id, {
       teacher: String(next.teacher || '').trim(),
       room: String(next.room || '').trim()
     });

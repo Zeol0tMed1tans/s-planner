@@ -1244,8 +1244,8 @@
         st.remain = duration();
       }
 
-      function render() {
-        if (!document.contains(time)) return;
+      function render(initial) {
+        if (!initial && !document.contains(time)) return;
         phase.textContent = st.phase === 'focus' ? T('pomodoro_focus') : st.phase === 'long' ? T('pomodoro_long') : T('pomodoro_break');
         phase.className = 'pomo__phase ' + (st.phase === 'focus' ? 'pomo__phase--focus' : 'pomo__phase--break');
         var m = Math.floor(st.remain / 60), sec = st.remain % 60;
@@ -1353,7 +1353,7 @@
       });
 
       syncRemain();
-      render();
+      render(true);
       c.appendChild(b);
       frag.appendChild(c);
       return frag;
@@ -1715,8 +1715,8 @@
         out.innerHTML = '';
         var cycle = 90, fall = 14;
         var label = el('div', 'section-title', global.I18N.getLang() === 'zh'
-          ? (mode === 'wake' ? '建议就寝时间' : '建议起床时间')
-          : (mode === 'wake' ? 'Best times to fall asleep' : 'Best times to wake up'));
+          ? (mode === 'wake' ? '预计就寝时间' : '预计起床时间')
+          : (mode === 'wake' ? 'Estimated bedtimes' : 'Estimated wake times'));
         out.appendChild(label);
         for (var n = 6; n >= 4; n--) {
           var total = n * cycle + fall;
@@ -1733,8 +1733,8 @@
           out.appendChild(r);
         }
         var note = el('p', '', global.I18N.getLang() === 'zh'
-          ? '按每周期 90 分钟、入睡约 14 分钟计算，在周期结束时醒来会更清醒。'
-          : 'Based on 90-minute cycles plus ~14 minutes to fall asleep — waking at a cycle end feels lighter.');
+          ? '按每个周期 90 分钟、入睡 14 分钟估算。实际周期因人而异。'
+          : 'These estimates assume 90 minutes per cycle and 14 minutes to fall asleep. Actual cycle length varies.');
         note.style.fontSize = '12.5px';
         note.style.color = 'var(--text-faint)';
         note.style.marginTop = '8px';

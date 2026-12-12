@@ -1256,7 +1256,7 @@
         row.type = 'button';
         row.appendChild(el('span', 'ttday__time', p.start || ''));
         var sub = el('span', 'ttday__sub');
-        sub.style.borderLeftColor = global.Store.subjectColor(entry.subjectId);
+        row.style.setProperty('--lesson-color', global.Store.subjectColor(entry.subjectId));
         sub.appendChild(el('span', 'ttday__sname', global.Store.subjectName(entry.subjectId)));
         var extra = [entry.room || (global.Store.subjectById(entry.subjectId) || {}).room, entry.teacher]
           .filter(Boolean).join(SEP(' \u00b7 '));
@@ -1323,7 +1323,7 @@
         var entry = ttEntryFor(d2, p.id, week);
         if (entry && entry.subjectId) {
           var sub = el('span', 'tt__subject');
-          sub.style.borderLeftColor = global.Store.subjectColor(entry.subjectId);
+          td.style.setProperty('--lesson-color', global.Store.subjectColor(entry.subjectId));
           sub.appendChild(el('span', 'tt__name', global.Store.subjectName(entry.subjectId)));
           var extra = [entry.room || (global.Store.subjectById(entry.subjectId) || {}).room, entry.teacher].filter(Boolean).join(SEP(' \u00b7 '));
           if (extra) sub.appendChild(el('small', '', extra));
@@ -1358,8 +1358,14 @@
       options: [{ value: '', label: G('\u2014 ' + T('cal_free') + ' \u2014', T('cal_free')) }].concat(
         subjects.map(function (x) { return { value: x.id, label: global.Store.subjectName(x.id) }; }))
     });
-    var fRoom = global.UI.field({ label: T('subject_room'), name: 'room', value: existing ? existing.room : '' });
-    var fTeach = global.UI.field({ label: T('subject_teacher'), name: 'teacher', value: existing ? existing.teacher : '' });
+    var subject = existing && global.Store.subjectById(existing.subjectId);
+    var fRoom = global.UI.field({ label: T('subject_room'), name: 'room', value: (subject && subject.room) || (existing && existing.room) || '' });
+    var fTeach = global.UI.field({ label: T('subject_teacher'), name: 'teacher', value: (subject && subject.teacher) || (existing && existing.teacher) || '' });
+    fSub._input.addEventListener('change', function () {
+      var selected = global.Store.subjectById(fSub._input.value) || {};
+      fRoom._input.value = selected.room || '';
+      fTeach._input.value = selected.teacher || '';
+    });
     var fNote = global.UI.field({ label: T('note'), name: 'note', value: existing ? existing.note : '', wide: true });
     form.appendChild(fSub);
     form.appendChild(global.UI.row([fRoom, fTeach]));
@@ -1384,62 +1390,46 @@
       else global.Store.remove('timetable', existing.id);
     }
 
-    var acts = [{ label: T('cancel') }];
-    if (existing && existing.subjectId) {
-      acts.push({
-        label: T('clear_cell'), kind: 'ghost', onClick: function () {
-          freeCell();
-          global.App.refresh();
-          return true;
-        }
+    function confirmRemoval() {
+      var all = global.Store.all('timetable').filter(function (row) { return row.subjectId === existing.subjectId; });
+      var name = global.Store.subjectName(existing.subjectId);
+      var zh = global.I18N.getLang() === 'zh';
+      var body = el('p', 'dlg__text', zh ? '从课表中移除「' + name + '」的这节课或全部 ' + all.length + ' 节课？科目、作业和笔记将保留。' :
+        'Remove this lesson or all ' + all.length + ' timetable entries for ' + name + '? The subject, homework and notes will be kept.');
+      global.UI.dialog({ title: zh ? '确认移除课程' : 'Confirm lesson removal', body: body, actions: [
+        { label: T('cancel') },
+        { label: zh ? '仅移除此课时' : 'Remove this lesson', value: 'one' },
+        { label: zh ? '移除本科目全部课时' : 'Remove all lessons for this subject', value: 'all', kind: 'danger' }
+      ] }).then(function (choice) {
+        if (choice === 'one') freeCell();
+        else if (choice === 'all') all.forEach(function (row) { global.Store.remove('timetable', row.id); });
+        else return;
+        global.App.refresh();
       });
     }
+    var acts = [{ label: T('cancel') }];
+    if (existing && existing.subjectId) acts.push({ label: T('clear_cell'), kind: 'ghost', onClick: function () {
+      confirmRemoval();
+      return true;
+    } });
     acts.push({
       label: T('save'), primary: true, onClick: function () {
         var v = global.UI.readFields(form);
         if (!v.subjectId) {
-          freeCell();
-          global.App.refresh();
+          if (existing && existing.subjectId) confirmRemoval();
           return true;
         }
         /* Editing one alternating week must not convert or delete the shared
            every-week lesson. Keep that shared row for the other week and add
            this week's specific alternative. */
         var shared = existing && String(existing.week || 'all').toUpperCase() === 'ALL' && effWeek !== 'all';
-        if (existing && !shared) {
-          global.Store.patch('timetable', existing.id, {
-            subjectId: v.subjectId, room: v.room, teacher: v.teacher, note: v.note, week: effWeek
-          });
-        } else {
-          global.Store.add('timetable', { day: day, periodId: period.id, week: effWeek, subjectId: v.subjectId, room: v.room, teacher: v.teacher, note: v.note });
+        var metadataOnly = existing && existing.subjectId === v.subjectId && (existing.note || '') === (v.note || '');
+        if (!metadataOnly) {
+          var changes = { subjectId: v.subjectId, room: v.room, teacher: v.teacher, note: v.note, week: effWeek };
+          if (existing && !shared) global.Store.patch('timetable', existing.id, changes);
+          else global.Store.add('timetable', Object.assign(changes, { day: day, periodId: period.id }));
         }
-        /* When the typed teacher/room disagrees with the subject card, ask
-           whether the change stays on this lesson or applies to every lesson
-           of the subject — all week variants (all / A / B) move together so
-           alternating weeks can never drift apart. */
-        var subj = v.subjectId ? global.Store.subjectById(v.subjectId) : null;
-        var infoDiffers = subj && (
-          String(v.room || '').trim() !== String(subj.room || '').trim() ||
-          String(v.teacher || '').trim() !== String(subj.teacher || '').trim()
-        );
-        if (infoDiffers) {
-          global.UI.dialog({
-            title: T('tt_sync_all_title'),
-            body: el('div', 'formgrid', el('p', 'dlg__text', T('tt_sync_all_body'))),
-            size: 'sm',
-            actions: [
-              { label: T('tt_sync_one'), value: 'one' },
-              { label: T('tt_sync_all'), value: 'all', primary: true }
-            ]
-          }).then(function (answer) {
-            if (answer !== 'all') return;
-            var n = global.Store.applyLessonInfo(v.subjectId, {
-              teacher: v.teacher, room: v.room
-            }, 'all');
-            global.App.refresh();
-            if (n > 0) global.UI.toast(T('subject_synced_lessons', { n: n }), 'ok');
-          });
-        }
+        global.Store.applyLessonInfo(v.subjectId, { teacher: v.teacher, room: v.room }, 'all');
         global.App.refresh();
         return true;
       }

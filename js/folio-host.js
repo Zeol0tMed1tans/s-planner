@@ -433,10 +433,15 @@
 
   /* Planner writes are frequent; bridge at most once every few seconds. */
   var bridgeTimer = null;
+  function flushBridge() {
+    clearTimeout(bridgeTimer);
+    bridgeTimer = null;
+    bridge();
+  }
   function bridgeSoon() {
     clearTimeout(bridgeTimer);
     bridgeTimer = setTimeout(function () {
-      try { bridge(); } catch (e) { /* a bad record must not break the app */ }
+      try { flushBridge(); } catch (e) { /* a bad record must not break the app */ }
     }, 1200);
   }
 
@@ -697,6 +702,9 @@
     },
     resume: function () {
       try {
+        // A desktop can mount Notes before the user creates a subject.
+        // Apply pending planner edits before opening the note subject picker.
+        if (bridgeTimer !== null) flushBridge();
         var f = hostEl && hostEl.shadowRoot && hostEl.shadowRoot.querySelector('iframe.galaxy-frame');
         /* The galaxy stage stays mounted (hidden) while Notes shows the list.
            Resuming it there kept a full WebGL loop drawing behind the list. */

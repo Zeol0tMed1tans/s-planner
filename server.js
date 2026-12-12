@@ -840,7 +840,7 @@ function serveStatic(req, res, pathname) {
     var requestedCode = String(query.sharecode || '');
     var shareCode = /^[A-Za-z0-9_-]{4,128}$/.test(requestedCode) ? requestedCode : '';
     var versioned = /[?&]v=/.test(req.url || '');
-    var isRootShell = (base === 'index.html' || base === 'backup.html' || base === 'sw.js' ||
+    var isRootShell = (base === 'index.html' || base === 'backup.html' || base === 'sw.js' || base === 'planner-sw.js' ||
       base === 'build.js' || base === 'version.json' || base === 'manifest.webmanifest');
     var mustRevalidate = isRootShell || (ext === '.html' && !versioned);
     var varyByShare = !!(shareCode && (base === 'index.html' || base === 'backup.html' || base === 'manifest.webmanifest'));
@@ -1515,7 +1515,7 @@ server.listen(PORT, HOST, function () {
   loadAliases();
   bootReady = true;
   while (pendingSignals.length) shutdown(pendingSignals.shift());
-  console.log('[S-Planner] relay + app listening on http://' + HOST + ':' + PORT);
+  console.log('[S-Planner] relay + app listening on http://' + HOST + ':' + server.address().port);
   console.log('[S-Planner] serving static files from ' + APP_DIR);
   console.log('[S-Planner] room data directory ' + ROOM_DIR);
   console.log('[S-Planner] capacity: ' + MAX_ROOMS + ' rooms, ' +

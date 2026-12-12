@@ -10,11 +10,12 @@
 */
 'use strict';
 
-/* Bump this whenever the shell itself changes shape — a new asset in SHELL, a
+/* Bump this whenever the shell itself changes shape — a new boot asset, a
    new icon. Activate deletes every cache whose name is not the current pair, so
    the bump is what forces a clean re-precache instead of relying on the
    network-first path to refresh each file one by one. */
-var VERSION = 'sp-v920-20261211127';
+var VERSION = 'sp-v920-20261212135';
+var BUILD = '2026-12-12.135';
 var SHELL_CACHE = VERSION + '-shell';
 var RUNTIME_CACHE = VERSION + '-runtime';
 var IN_FLIGHT = {};
@@ -148,79 +149,59 @@ function sameBuild(hit, build) {
   return !!(hit && build && hit.headers && hit.headers.get('X-SP-Build') === build);
 }
 
-/* Store one shell file, without letting one slow or failed file block the
-   rest. Versioned URLs are stored under both keys, like the fetch handler. */
-function precacheOne(cache, rel) {
-  var abs = new URL(rel, self.location.href);
-  var build = abs.searchParams.get('v') || '';
-  var kind = /\.js$/i.test(abs.pathname) ? 'js' : /\.css$/i.test(abs.pathname) ? 'css' :
-    /\.html?$/i.test(abs.pathname) || /\/$/.test(abs.pathname) ? 'html' : 'bin';
-  var timer = null;
-  var timeout = new Promise(function (resolve) { timer = setTimeout(resolve, 20000); });
-  var work = fetch(accessUrl(abs.href), build ? {} : { cache: 'no-cache' }).then(function (res) {
-    var clean = cleanResponse(res);
-    if (!validResponse(clean, kind)) return null;
-    if (!build) return cache.put(abs.href, clean);
-    var tagged = tagBuild(clean.clone(), build);
-    return Promise.all([
-      cache.put(abs.href, clean),
-      tagged ? cache.put(abs.origin + abs.pathname, tagged) : null
-    ]);
-  }).catch(function () { /* offline or missing: the fetch handler fills it later */ });
-  return Promise.race([work, timeout]).then(function () { clearTimeout(timer); });
+/* All three boot files must belong to one build before this worker can
+   replace the installed shell. A proxy may return an older file with HTTP 200. */
+var BOOT_FILES = ['css/app.min.css', 'js/build.js', 'js/halcyon-bundle.js'];
+function shellRefs(html) {
+  var refs = html.match(/(?:href|src)=["'](?:css|js)\/[^"']+["']/g) || [];
+  return BOOT_FILES.map(function (file) {
+    for (var i = 0; i < refs.length; i++) {
+      var rel = refs[i].split(/["']/)[1].replace(/&amp;/g, '&');
+      if (rel.split('?')[0] === file) return rel;
+    }
+    return '';
+  });
 }
 
-var SHELL = [
-  './',
-  'index.html',
-  'manifest.webmanifest',
-  'css/app.min.css',
-  'css/app.css',
-  'css/gnome.min.css',
-  'js/build.js',
-  'js/halcyon-bundle.js',
-  'js/halcyon-tools.js',
-  'js/halcyon-release.js',
-  'folio/folio-bundle.js',
-  'js/release.js',
-  'js/i18n.js',
-  'js/util.js',
-  'js/logo.js',
-  'js/calc.js',
-  'js/shsid-gpa.js',
-  'js/scicalc.js',
-  'js/store.js',
-  'js/sync.js',
-  'js/ui.js',
-  'js/theme.js',
-  'js/e67.js',
-  'js/forms.js',
-  'js/views.js',
-  'js/tools.js',
-  'js/tools-math.js',
-  'js/tools-learn.js',
-  'js/tools-extra.js',
-  'js/folio-host.js',
-  'folio/folio.js',
-  'folio/export.js',
-  'folio/editor.js',
-  'folio/editor.css',
-  'folio/v8.css',
-  'folio/galaxy.html',
-  'folio/galaxy-engine.js',
-  'folio/andromeda-m31.bin',
+function shellStamp(refs) {
+  var stamp = buildOf(refs[0]);
+  return /^\d{4}-\d{2}-\d{2}\.\d+$/.test(stamp) &&
+    refs.every(function (rel) { return buildOf(rel) === stamp; }) ? stamp : '';
+}
 
-  'js/transfer.js',
-  'js/app.js',
-  'js/timetable-ocr.js',
-  'wasm/sp_core.wasm',
-  'wasm/sp_core.simd.wasm',
-  'icons/icon.svg',
-  'icons/favicon.svg',
-  'icons/icon-192.png'
-  /* icon-512 / maskable are deliberately NOT precached: nothing in the shell
-     paints them, and they are 110 KB that a phone paid for on first install. */
-];
+function newerBuild(stamp) {
+  if (!stamp) return false;
+  var a = stamp.split('.'), b = BUILD.split('.');
+  return a[0] > b[0] || (a[0] === b[0] && Number(a[1]) > Number(b[1]));
+}
+
+async function precacheOne(cache, rel, required) {
+  var abs = new URL(rel, self.location.href);
+  var build = buildOf(abs.href);
+  var kind = /\.js$/.test(abs.pathname) ? 'js' : /\.css$/.test(abs.pathname) ? 'css' : 'bin';
+  var controller = new AbortController();
+  var timer = setTimeout(function () { controller.abort(); }, 20000);
+  try {
+    var res = cleanResponse(await fetch(accessUrl(abs.href), {
+      cache: required ? 'no-cache' : 'default', signal: controller.signal
+    }));
+    if (!validResponse(res, kind)) throw new Error('Missing shell asset: ' + abs.pathname);
+    if (required) {
+      var source = await res.clone().text();
+      var marker = rel.indexOf('js/halcyon-bundle.js?') === 0 ? /__SHELL_BUILD\s*=\s*["']([\d.-]+)["']/ :
+        kind === 'css' ? /^\/\* sp-build: ([\d.-]+) \*\// :
+        /APP_BUILD\s*=\s*["']([\d.-]+)["']/;
+      var match = marker.exec(source);
+      if (!match || match[1] !== BUILD) throw new Error('Shell asset build mismatch: ' + abs.pathname);
+    }
+    if (build) await cache.put(abs.origin + abs.pathname, tagBuild(res.clone(), build));
+    await cache.put(abs.href, res);
+  } catch (err) {
+    if (required) throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /* Endpoints that must always hit the live network. */
 function isLiveOnly(url, req) {
@@ -235,59 +216,34 @@ function isLiveOnly(url, req) {
          /\/storage\/v1\//.test(p) || /\/realtime\//.test(p) || /\/functions\/v1\//.test(p);
 }
 
+async function installShell() {
+  // A waiting worker activates automatically once the last window closes.
+  // Reject an older deployment before that can happen, even with no page open.
+  for (var key of await caches.keys()) {
+    var newer = /^sp-v\w+-(\d{4})(\d{2})(\d{2})(\d+)-shell$/.exec(key);
+    if (newer && newerBuild(newer[1] + '-' + newer[2] + '-' + newer[3] + '.' + newer[4])) {
+      var other = await caches.open(key);
+      if (await other.match('index.html')) throw new Error('A newer planner shell is installed');
+    }
+  }
+  var res = cleanResponse(await fetch(accessUrl('index.html'), { cache: 'no-cache' }));
+  if (!validResponse(res, 'html')) throw new Error('Missing planner shell');
+  var refs = shellRefs(await res.clone().text());
+  if (shellStamp(refs) !== BUILD) throw new Error('Planner shell build mismatch');
+  var cache = await caches.open(SHELL_CACHE);
+  for (var rel of refs) await precacheOne(cache, rel, true);
+  // Commit the launch page only after its entire bootstrap is available offline.
+  await cache.put('index.html', res);
+  for (var chunk of ['js/halcyon-tools.js','js/halcyon-release.js','folio/folio-bundle.js']) {
+    await precacheOne(cache, chunk + '?v=' + BUILD, false);
+  }
+  for (var extra of ['manifest.webmanifest', 'icons/icon.svg', 'icons/favicon.svg', 'icons/icon-192.png']) {
+    await precacheOne(cache, extra, false);
+  }
+}
+
 self.addEventListener('install', function (event) {
-  event.waitUntil(
-    caches.open(SHELL_CACHE).then(function (cache) {
-      /* Install only the tiny root HTML document synchronously so activation
-         completes in <0.5s even on throttled cloud proxies — NEVER fire 34
-         simultaneous no-cache downloads that starve Notes Galaxy and Sync!
-         Every ?v= shell script, stylesheet, and Notes Galaxy asset is stored
-         into SHELL_CACHE cleanly on first fetch or sequential idle warm-up. */
-      return fetch(accessUrl('index.html'), { cache: 'no-cache' }).then(function (res) {
-        var clean = cleanResponse(res);
-        if (!validResponse(clean, 'html')) return null;
-        return clean.clone().text().then(function (html) {
-          return cache.put('index.html', clean).then(function () { return html; });
-        });
-      }).catch(function () { return null; /* offline install — keep going */ }).then(function (html) {
-        /* The files this index.html boots from, with their exact ?v= stamps,
-           are what an offline launch needs. Without them, the first launch
-           after Update now (which runs without a worker) had no bundle in the
-           cache, and an offline start showed nothing. One file at a time, so
-           this never competes with the page the way 34 parallel downloads
-           did; the browser HTTP cache answers most of them. */
-        var refs = [];
-        String(html || '').replace(/(?:src|href)=["']((?:js|css)\/[^"'?#]+\?v=[^"'#]+)["']/g, function (m, rel) {
-          rel = rel.replace(/&amp;/g, '&');
-          if (refs.indexOf(rel) < 0) refs.push(rel);
-          return m;
-        });
-        /* Plus the Notes bundle the shell loads with the same stamp, and the
-           small manifest/icon files. The individual js/*.js sources stay out:
-           the bundle already contains them. Notes Galaxy assets keep their
-           own warm-up. */
-        var stamp = '';
-        refs.some(function (r) { stamp = buildOf(r); return !!stamp; });
-        if (stamp) {
-          refs.push('css/gnome.min.css?v=' + encodeURIComponent(stamp));
-          refs.push('folio/folio-bundle.js?v=' + encodeURIComponent(stamp));
-          refs.push('folio/galaxy.html');
-          refs.push('folio/galaxy-engine.js');
-        }
-        var rest = SHELL.filter(function (rel) {
-          return rel === 'manifest.webmanifest' || /^icons\//.test(rel);
-        });
-        var chain = Promise.resolve();
-        refs.concat(rest).forEach(function (rel) {
-          chain = chain.then(function () { return precacheOne(cache, rel); });
-        });
-        return chain;
-      });
-    })
-    /* Deliberately NO skipWaiting() here.
-       A worker left in `waiting` signals that a newer build is ready; app.js
-       offers Update now / Later, and only a click posts SKIP_WAITING. */
-  );
+  event.waitUntil(installShell());
 });
 
 self.addEventListener('activate', function (event) {
@@ -340,13 +296,15 @@ self.addEventListener('fetch', function (event) {
      old scripts. The installed shell is the source of truth now; it changes
      only when the user taps Update now, which clears the caches and reloads.
      A first visit (nothing cached yet) still fetches and stores. */
-  if (req.mode === 'navigate' || (req.headers.get('accept') || '').indexOf('text/html') !== -1) {
+  var shellDir = new URL('./', self.location.href).pathname;
+  var isShell = url.origin === self.location.origin && (url.pathname === shellDir || url.pathname === shellDir + 'index.html');
+  if (isShell || req.mode === 'navigate' || (req.headers.get('accept') || '').indexOf('text/html') !== -1) {
     /* Only the PLANNER shell is cache-first. This used to answer EVERY
        navigation with the cached index.html, so /folio/index.html loaded the
        planner instead of Folio — the extension looked like it never shipped.
        Any other document goes to the network first, with cache as the
        offline fallback. */
-    if (url.pathname !== '/' && url.pathname !== '/index.html') {
+    if (!isShell) {
       /* Serve precached folio/galaxy.html cache-first for this exact SW VERSION
          so Notes opens instantaneously (<100ms) instead of stalling on throttled
          gateways. Every version bump wipes SHELL_CACHE cleanly. */
@@ -371,16 +329,15 @@ self.addEventListener('fetch', function (event) {
         });
       };
       var network = fetch(accessRequest(req)).then(function (res) {
-        var clean = cleanResponse(res);
         /* Never store an error page as the offline copy of a document. */
-        if (clean && clean.ok) {
-          var copy = clean.clone();
+        if (res && res.ok) {
+          var copy = res.clone();
           caches.open(SHELL_CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
-          return clean;
+          return res;
         }
         /* A 5xx or 404 while the host is deploying: the cached copy is better
            than the error page. Without one, show what the server sent. */
-        return cachedDoc().then(function (hit) { return hit || clean; }, function () { return clean; });
+        return cachedDoc().then(function (hit) { return hit || res; }, function () { return res; });
       });
       event.respondWith(new Promise(function (resolve) {
         var settled = false;
@@ -399,63 +356,21 @@ self.addEventListener('fetch', function (event) {
       }));
       return;
     }
-    /* An explicit ?u= update reload must NEVER be answered from an old cache bucket. */
-    if (url.searchParams.has('u')) {
-      event.respondWith(
-        fetch(accessRequest(req), { cache: 'no-store' }).then(function (res) {
-          var clean = cleanResponse(res);
-          if (validResponse(clean, 'html')) {
-            var copy = clean.clone();
-            copy.clone().text().then(function (html) {
-              if (html.indexOf('2026-12-11.127') !== -1) {
-                caches.open(SHELL_CACHE).then(function (c) { c.put('index.html', copy); }).catch(function () {});
-              }
-            }).catch(function () {});
-          }
-          return clean;
-        }).catch(function () {
-          return caches.open(SHELL_CACHE).then(function (c) { return c.match('index.html'); })
-            .then(function (hit) { return hit || offlinePage(); });
-        })
-      );
-      return;
-    }
-    /* Network-first for root navigation with a fast 1.8s timeout fallback to
-       the current SHELL_CACHE so mobile PWAs never revert to or get trapped on
-       an ancient cached shell when online, while staying instant offline. */
-    var rootFallback = function () {
-      return caches.open(SHELL_CACHE).then(function (cache) {
-        return cache.match('index.html');
-      }).then(function (hit) {
-        return hit || matchCurrent(req).then(function (h) { return h || matchCurrent('index.html'); });
-      }).then(function (hit) {
-        return hit || offlinePage();
-      });
-    };
-    event.respondWith(new Promise(function (resolve) {
-      var settled = false;
-      var slow = setTimeout(function () {
-        caches.open(SHELL_CACHE).then(function (c) { return c.match('index.html'); }).then(function (hit) {
-          if (!settled && hit && validResponse(hit, 'html')) { settled = true; resolve(hit); }
-        }).catch(function () {});
-      }, 1800);
-      fetch(accessRequest(req), { cache: 'no-cache' }).then(function (res) {
-        var clean = cleanResponse(res);
-        if (validResponse(clean, 'html')) {
-          var copy = clean.clone();
-          copy.clone().text().then(function (html) {
-            if (html.indexOf('2026-12-11.127') !== -1) {
-              caches.open(SHELL_CACHE).then(function (c) { c.put('index.html', copy); }).catch(function () {});
-            }
-          }).catch(function () {});
-          if (!settled) { settled = true; clearTimeout(slow); resolve(clean); }
-        } else if (!settled) {
-          settled = true; clearTimeout(slow); rootFallback().then(resolve);
-        }
-      }).catch(function () {
-        if (!settled) { settled = true; clearTimeout(slow); rootFallback().then(resolve); }
-      });
-    }));
+    event.respondWith(caches.open(SHELL_CACHE).then(async function (cache) {
+      var installed = await cache.match('index.html');
+      var updating = url.searchParams.has('u');
+      if (installed && !updating) return installed;
+      try {
+        var res = cleanResponse(await fetch(accessRequest(req), { cache: updating ? 'no-store' : 'no-cache' }));
+        if (!validResponse(res, 'html')) return installed || res;
+        var stamp = shellStamp(shellRefs(await res.clone().text()));
+        // Only installShell writes the launch page. A newer entry can boot
+        // online while its own worker is installing; a stale proxy cannot
+        // downgrade the installed entry during an explicit update reload.
+        if (stamp === BUILD || newerBuild(stamp)) return res;
+      } catch (e) { /* offline: reopen the installed shell */ }
+      return installed || offlinePage();
+    }).catch(offlinePage));
     return;
   }
 
@@ -558,7 +473,7 @@ self.addEventListener('fetch', function (event) {
           caches.open(RUNTIME_CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
         }
         return res;
-      }).catch(function () { return hit || offlineAsset(); });
+      }).catch(function () { return hit; });
       return hit || network;
     })
   );

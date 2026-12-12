@@ -9,9 +9,9 @@
   global.APP_CHANNEL = 'release';
   global.RELEASES = [
     {
-      "build": "2026-12-11.127",
+      "build": "2026-12-12.135",
       "version": "V9.2.0",
-      "date": "2026-12-11",
+      "date": "2026-12-12",
       "channel": "release",
       "title": {
         "en": "V9.2.0: Instant mobile Galaxy Notes, sleek mobile drawer, fixed Blur pill & Today auto-heal",
@@ -19,14 +19,16 @@
       },
       "notes": {
         "en": [
+          "Timetable imports link repeated lessons to one subject, preserve alternating weeks and read bilingual printed grids. A timetable edit updates shared teacher and room details. Clearing lessons asks which entries to remove.",
           "Mobile Galaxy Notes now loads directly on the same origin with a single lightweight procedural 3D spiral galaxy engine — skipping the 1.4 MB desktop field download and opaque srcdoc sandboxing so Notes opens almost instantly on phones.",
           "Fixed the Galaxy quick-action bar on phones so the Blur/Glow toggle pill never overflows or clips off the right edge.",
           "Redesigned the mobile drawer into a clean utility sheet with a dimming scrim, close button, and swipe-to-close gesture — no longer duplicating the bottom navigation bar.",
           "Added a Finished tab directly inside Homework / To-Do for one-tap access on mobile.",
-          "Removed the outdated V8.7 preview splash button and replaced the full-screen modal with a light update toast.",
+          "The Update Center previews the running version and its release notes.",
           "Hardened date parsing and background resume handling so mobile devices never drift or snap back to ancient dates, and restored the Today button in the mobile calendar toolbar along with swipe gestures and interactive Today summary pills."
         ],
         "zh": [
+          "课表导入可识别双语表格和单双周，同一科目的课时共用资料。编辑课表后教师和教室同步更新，移除前可选择本课时或本科目全部课时。",
           "手机端星系笔记改用同源直接加载与轻量级单上下文程序化螺旋星系引擎，跳过桌面 1.4 MB 星场下载与沙盒限制，在手机上实现秒开。",
           "修复了手机端星系快捷栏右侧“模糊/星光”按钮溢出裁切的问题。",
           "重构手机端侧边抽屉为带遮罩、关闭按钮与左滑手势的工具面板，不再重复显示底部导航栏已有标签。",

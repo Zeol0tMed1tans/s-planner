@@ -780,14 +780,19 @@
       relBtn.addEventListener('click', function () { global.App.go('changelog'); });
       head.appendChild(relBtn);
 
-      var replayBtn = el('button', 'btn btn--sm btn--ghost');
-      replayBtn.type = 'button';
-      replayBtn.appendChild(global.UI.icon('sparkle', 14));
-      replayBtn.appendChild(document.createTextNode(T('upd_replay_intro')));
-      replayBtn.addEventListener('click', function () {
-        if (global.App && global.App.celebrateUpdate) global.App.celebrateUpdate();
+      var preview = el('button', 'btn btn--sm btn--ghost');
+      preview.type = 'button';
+      preview.appendChild(global.UI.icon('sparkle', 14));
+      preview.appendChild(document.createTextNode(global.I18N.getLang() === 'zh' ? '预览 ' + global.APP_VERSION : 'Preview ' + global.APP_VERSION));
+      preview.addEventListener('click', function () {
+        var release = (global.RELEASES || [])[0] || {};
+        var lang = global.I18N.getLang();
+        var body = el('div', 'formgrid');
+        var notes = (release.notes || {})[lang] || (release.notes || {}).en || [];
+        (Array.isArray(notes) ? notes : [notes]).forEach(function (line) { body.appendChild(el('p', '', line)); });
+        global.UI.dialog({ title: global.APP_VERSION, body: body, actions: [{ label: T('close'), primary: true }] });
       });
-      head.appendChild(replayBtn);
+      head.appendChild(preview);
 
       var checkBtn = el('button', 'btn btn--sm');
       checkBtn.type = 'button';

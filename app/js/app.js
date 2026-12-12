@@ -111,11 +111,11 @@
         syncAfterCss();
       }
     } else {
-      /* The stylesheet may stay: every rule in it is scoped to the attribute. */
       root.removeAttribute('data-skin');
       root.removeAttribute('data-gn-accent');
       syncAfterCss();
     }
+    syncSidebarDrawer();
   }
   App.applySkin = applySkin;
 
@@ -148,14 +148,10 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* Off-canvas sidebar (<= 980px)                                       */
+  /* Off-canvas sidebar                                                 */
   /* ------------------------------------------------------------------ */
-  /* Below 980px the stylesheet moves the sidebar off screen and only shows
-     it with .is-open. The topbar menu button toggles that class; Escape, a
-     tap outside, or choosing a destination closes it. While closed it is
-     inert so Tab does not walk through invisible links. */
   function sidebarOffCanvas() {
-    return !!(window.matchMedia && window.matchMedia('(max-width: 760px), (max-height: 499px)').matches);
+    return getComputedStyle(document.documentElement).getPropertyValue('--sp-drawer').trim() === '1';
   }
   function sidebarIsOpen() { return !!(els.sidebar && els.sidebar.classList.contains('is-open')); }
   function ensureSidebarScrim() {
@@ -535,7 +531,6 @@
     initHistory();
     stripUpdateQuery();
     if (typeof global.__hideBoot === 'function') global.__hideBoot();
-    attachE67Footer();
     setTimeout(function () { celebrateUpdate(false); }, 900);
     setTimeout(function () { if (global.Guide && global.Guide.maybeAutoStart) global.Guide.maybeAutoStart(); }, 1150);
     setTimeout(reminderCheck, 1200);
@@ -602,33 +597,8 @@
       var lowMem = !!(navigator.deviceMemory && navigator.deviceMemory < 2);
       var canPrewarm = !saveData && !lowMem;
       var isMobileCoarse = !!(global.matchMedia && (global.matchMedia('(pointer:coarse)').matches || global.matchMedia('(max-width: 760px)').matches));
-      var prewarmNotes = function () {
-        if (!canPrewarm || state.view === 'folio' || document.getElementById('folio-stage')) return;
-        if (!global.FolioHost || !global.FolioHost.mount) return;
-        var stg = document.createElement('div');
-        stg.id = 'folio-stage';
-        stg.className = 'main__col main__col--folio';
-        /* Keep full viewport dimensions while hidden so WebGL initializes at
-           real screen size instead of 0x0, then pauses cleanly at 0% GPU. */
-        stg.style.cssText = 'position:fixed;inset:0;visibility:hidden;opacity:0;pointer-events:none;z-index:-1;';
-        stg.setAttribute('aria-hidden', 'true');
-        var fh = global.FolioHost.mount();
-        if (fh) {
-          stg.appendChild(fh);
-          els.main.insertBefore(stg, els.rail);
-          /* On mobile, pause the prewarmed galaxy right after orbit-ready so idle GPU is 0%. */
-          var stopWhenReady = function (ev) {
-            if (!ev || !ev.data || ev.data.type !== 'orbit-ready') return;
-            window.removeEventListener('message', stopWhenReady);
-            if (state.view !== 'folio' && global.FolioHost && global.FolioHost.pause) {
-              setTimeout(function () {
-                if (state.view !== 'folio' && global.FolioHost && global.FolioHost.pause) global.FolioHost.pause();
-              }, 80);
-            }
-          };
-          window.addEventListener('message', stopWhenReady);
-        }
-      };
+      // Cache desktop assets in the background. Mount the WebGL scene only
+      // when Notes is visible so hidden rendering cannot stall other tools.
       var warmNotesAssets = function () {
         if (!canPrewarm || !global.fetch || location.protocol.indexOf('http') !== 0) return;
         ensureFolio().then(function () {
@@ -655,20 +625,15 @@
               return global.fetch(u, { credentials: 'same-origin' }).catch(function () {});
             }));
           }
-          warmPromise.then(function () {
-            if (canPrewarm && state.view !== 'folio') {
-              if (typeof global.requestIdleCallback === 'function') global.requestIdleCallback(prewarmNotes, { timeout: 1400 });
-              else setTimeout(prewarmNotes, isMobileCoarse ? 550 : 120);
-            }
-          }).catch(function () {});
+          return warmPromise;
         }).catch(function () {});
       };
-      setTimeout(warmNotesAssets, isMobileCoarse ? 250 : 120);
+      if (!isMobileCoarse && canPrewarm) setTimeout(warmNotesAssets, 120);
     } catch (e) {}
 
     /* After the first paint, check for updates without competing with boot. */
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
-      var workerUrl = new URL('sw.js', global.location.href).href;
+      var workerUrl = new URL('planner-sw.js', global.location.href).href;
       try {
         var pageCode = new URL(global.location.href).searchParams.get('sharecode');
         if (pageCode) {
@@ -684,7 +649,7 @@
         /* Ask the worker to re-fetch itself. Without this the browser only
            looks for a new sw.js on a navigation, which is the other half of
            "the update never arrives". */
-        try { reg.update(); } catch (e) { /* older browsers */ }
+        if (reg.update) reg.update().catch(function () { /* Keep the installed worker when the host is unavailable. */ });
 
         /* A worker that is installed but waiting means exactly "a newer build
            is already downloaded". V2 reloaded the page the instant that
@@ -700,11 +665,8 @@
             if (offered) return;
             offered = true;
             Update.check().then(function (r) {
-              if (!r || !r.ok || !r.behind) return;
-              showUpdatePrompt(r);
-            }, function () {
-              /* Never prompt blindly if the version check failed — prevents stale SW rollbacks. */
-            });
+              if (r && r.ok && r.behind && !updateSnoozed(r.latest)) showUpdatePrompt(r);
+            }).catch(function () { /* Retry at the next scheduled update check. */ });
           };
           if (worker.state === 'installed') fire();
           else worker.addEventListener('statechange', fire);
@@ -762,8 +724,7 @@
     var tb = els.topbar;
     tb.innerHTML = '';
 
-    /* Opens the off-canvas sidebar below 980px (Finished, Help, pinned
-       tools). Hidden at wider sizes, where the sidebar is always visible. */
+    /* The active skin determines whether the sidebar needs a menu button. */
     var menuBtn = document.createElement('button');
     menuBtn.type = 'button';
     menuBtn.id = 'sidebar-toggle';
@@ -1170,7 +1131,6 @@
     if (global.UI.dismissReminders) global.UI.dismissReminders();
     closeSidebar(false);
     render();
-    attachE67Footer();
     syncHistory(how || 'push');
     if (routeChanged) window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }
@@ -1333,7 +1293,6 @@
     if (document.getElementById('cal-add-menu')) return;
     renderedDay = now;
     render();
-    attachE67Footer();
     if (rolled) setTimeout(reminderCheck, 400);
   }
 
@@ -1426,18 +1385,21 @@
     var escape = global.CSS && global.CSS.escape ? function (s) { return global.CSS.escape(s); } : function (s) { return String(s).replace(/[^a-zA-Z0-9_-]/g, '\\$&'); };
     var selector = '';
     if (active.id) selector = '#' + escape(active.id);
+    else if (active.name) selector = active.tagName.toLowerCase() + '[name="' + escape(active.name) + '"]';
     else if (active.classList && active.classList.length) selector = active.tagName.toLowerCase() + Array.prototype.map.call(active.classList, function (c) { return '.' + escape(c); }).join('');
-    else if (active.getAttribute('name')) selector = active.tagName.toLowerCase() + '[name="' + escape(active.getAttribute('name')) + '"]';
-    if (!selector) return null;
+    if (!selector || active.type === 'file') return null;
+    var matches = root.querySelectorAll(selector);
+    var index = Array.prototype.indexOf.call(matches, active);
     var start = null, end = null;
     try { start = active.selectionStart; end = active.selectionEnd; } catch (e) {}
-    return { root: root, node: active, selector: selector, value: active.value, start: start, end: end };
+    return { root: root, node: active, selector: selector, index: index, count: matches.length, value: active.value, start: start, end: end };
   }
   function restoreRenderInput(focused) {
     if (!focused || focused.node.isConnected) return;
     var root = focused.root || document;
-    var next = root.querySelector(focused.selector);
-    if (!next) return;
+    var matches = root.querySelectorAll(focused.selector);
+    var next = matches[focused.index];
+    if (matches.length !== focused.count || !next || next.type !== focused.node.type) return;
     /* Do not steal focus from a control deliberately focused by the new view. */
     var active = root.activeElement;
     if (active && active !== next && active !== document.body && active !== document.documentElement) return;
@@ -1483,10 +1445,11 @@
     if (global.Views && global.Views.closeCalAddMenu) global.Views.closeCalAddMenu();
     var memo = global.Views && global.Views.memoStart;
     if (memo) global.Views.memoStart();
-    try { renderView(); }
+    try { renderView(); attachE67Footer(); }
     finally { if (memo) global.Views.memoEnd(); }
   }
 
+  var renderedRoute = '';
   function renderView() {
     var lang = global.Store.settings().lang || 'en';
     var skin = global.I18N.skin() ? 'gnome' : 'original';
@@ -1501,7 +1464,9 @@
     /* Async sync/search refreshes can arrive between two physical key events.
        Keep the same logical field focused so the next key never lands on body
        and becomes an N/T/number shortcut while the user is typing. */
-    var renderInput = captureRenderInput();
+    var route = routeHash();
+    var renderInput = route === renderedRoute ? captureRenderInput() : null;
+    renderedRoute = route;
     state.lastRendered = Date.now();
     renderNav();
 
@@ -3466,9 +3431,8 @@
     var pv = document.createElement('div');
     pv.className = 'artrow';
     pv.style.marginTop = '14px';
-    var pb = document.createElement('button');
-    pb.type = 'button';
-    pb.className = 'btn btn--sm btn--primary';
+    var pb = document.createElement('span');
+    pb.className = 'btn btn--sm btn--primary appearance-sample';
     pb.textContent = T('color_preview');
     pv.appendChild(pb);
     var chip = document.createElement('span');
@@ -5992,13 +5956,22 @@
         var before = protect('pre-update', true);
         if (!before.ok) return blocked({ ok: false, reason: 'backup-failed', protection: before });
         var tasks = [];
-        if (global.caches && global.caches.keys) {
+        var workers = global.navigator && global.navigator.serviceWorker;
+        var guarded = workers && workers.controller &&
+          new URL(workers.controller.scriptURL).pathname === new URL('planner-sw.js', global.location.href).pathname;
+        // The guarded worker verifies the update response and can serve the
+        // installed shell if the host is stale or drops offline during reload.
+        if (guarded) {
+          tasks.push(workers.getRegistration().then(function (reg) {
+            if (reg && reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          }).catch(function () {}));
+        } else if (global.caches && global.caches.keys) {
           tasks.push(global.caches.keys().then(function (keys) {
             return Promise.all(keys.map(function (k) { return global.caches.delete(k); }));
           }).catch(function () { /* a cache we cannot open is not fatal */ }));
         }
-        if (global.navigator && global.navigator.serviceWorker && global.navigator.serviceWorker.getRegistrations) {
-          tasks.push(global.navigator.serviceWorker.getRegistrations().then(function (rs) {
+        if (!guarded && workers && workers.getRegistrations) {
+          tasks.push(workers.getRegistrations().then(function (rs) {
             return Promise.all(rs.map(function (r) {
               try { if (r.active) r.active.postMessage({ type: 'CLEAR_CACHE' }); } catch (e) {}
               try { if (r.waiting) r.waiting.postMessage({ type: 'CLEAR_CACHE' }); } catch (e) {}

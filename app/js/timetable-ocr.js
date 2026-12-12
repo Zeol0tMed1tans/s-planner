@@ -16,7 +16,7 @@
       document.head.appendChild(s);
     }).then(function (Tesseract) {
       var base = new URL('js/vendor/tesseract/', document.baseURI).href;
-      return Tesseract.createWorker('eng+chi_sim', 1, {
+      return Tesseract.createWorker('chi_sim+eng', 1, {
         workerPath: base + 'worker.min.js',
         /* A directory, not a file: tesseract.js then picks the SIMD or the
            baseline LSTM core for this device (older iOS has no WASM SIMD). */
@@ -326,6 +326,8 @@
        two-course cell, and leave every recovered week explicitly reviewable. */
     function marker(row) {
       var source = row.source || '';
+      if (/\(\s*#\s*\)/.test(source)) return 'A';
+      if (/\(\s*&\s*\)/.test(source)) return 'B';
       if (/(?:^|\s)(?:园|四|又|欢)(?:\s*[)\]])?(?=\s|$)/.test(source)) return 'B';
       if (/(?:^|\s)(?:围|图|固|国|早|甲)(?:\s*[)\]])?(?=\s|$)/.test(source)) return 'A';
       return '';
@@ -336,8 +338,9 @@
     rows.forEach(function (row, index) {
       if (index >= rows.length) return;
       var pair = rows.filter(function (r) { return r.day === row.day && r.periodIndex === row.periodIndex; });
-      if (pair.length !== 2 || pair.some(function (r) { return (r.week || 'all') !== 'all'; })) return;
-      var first = marker(pair[0]), second = marker(pair[1]);
+      if (pair.length !== 2 || pair[0] !== row) return;
+      var first = pair[0].week !== 'all' ? pair[0].week : marker(pair[0]);
+      var second = pair[1].week !== 'all' ? pair[1].week : marker(pair[1]);
       if (!first && !second) return;
       if (!first) first = second === 'A' ? 'B' : 'A';
       if (!second) second = first === 'A' ? 'B' : 'A';
@@ -352,6 +355,31 @@
 
   function confidenceFor(rows, page) {
     recoverAlternatingWeeks(rows);
+    // Repeated bilingual lessons provide a second reading of a damaged translation.
+    var labels = new Map();
+    rows.forEach(function (row) {
+      if (row.week === 'all' && row.subjectEn && row.subjectEn !== row.teacher) {
+        var votes = labels.get(row.subject) || new Map();
+        votes.set(row.subjectEn, (votes.get(row.subjectEn) || 0) + 1);
+        labels.set(row.subject, votes);
+      }
+    });
+    rows.forEach(function (row) {
+      var votes = labels.get(row.subject);
+      if (!votes) return;
+      var ordered = Array.from(votes).sort(function (a, b) { return b[1] - a[1]; });
+      if (ordered.length > 1 && ordered[0][1] === ordered[1][1]) return;
+      if (!row.subjectEn || row.source.includes(ordered[0][0]) || row.week !== 'all') {
+        if (row.teacher && row.teacher.startsWith(ordered[0][0])) {
+          var peer = rows.find(function (other) {
+            return other.subject === row.subject && other.teacher && !other.teacher.includes(ordered[0][0]) &&
+              /[\u4e00-\u9fff]{2,}|[A-Za-z]{3,}/.test(other.teacher);
+          });
+          row.teacher = peer ? peer.teacher : '';
+        }
+        row.subjectEn = ordered[0][0];
+      }
+    });
     var low = [];
     page.items.forEach(function (i) { if (i.confidence < 72) low.push(i.s); });
     rows.forEach(function (r) {
@@ -378,6 +406,44 @@
     return page;
   }
 
+  async function readColumns(worker, page, canvas) {
+    var bounds = page.vLines, rules = page.hLines;
+    if (bounds.length < 6 || bounds.length > 9 || rules.length < 4) return page;
+    // Keep the detected header and period labels. Read one printed column at
+    // a time so the recognizer cannot join names across neighboring cells.
+    var start = bounds.length - 6;
+    var top = Math.floor(rules[1]);
+    var columnsMatch = bounds.slice(start, -1).every(function (x, day) {
+      return page.items.some(function (word) {
+        return word.y < top && word.x >= x && word.x < bounds[start + day + 1] &&
+          global.TimetableParse.dayOf(word.s) === day;
+      });
+    });
+    if (!columnsMatch) return page;
+    var cols = [];
+    for (var j = start; j < bounds.length - 1; j++) {
+      var x = Math.ceil(bounds[j]) + 2, w = Math.floor(bounds[j + 1]) - x - 1;
+      if (w < 40) return page;
+      var crop = canvasOf(w, canvas.height - top);
+      crop.getContext('2d').drawImage(canvas, -x, -top);
+      var out = await worker.recognize(crop, {}, { tsv: true, text: true });
+      var words = itemsFromTsv(out.data.tsv, w, crop.height, []).items;
+      words.forEach(function (word) { word.x += x; word.y += top; cols.push(word); });
+    }
+    var candidate = Object.assign({}, page, { items: page.items.filter(function (item) {
+      return item.y < top || item.x < bounds[start];
+    }).concat(cols) });
+    candidate.rows = confidenceFor(global.TimetableParse.parsePages([candidate]), candidate);
+    function slot(row) { return row.day + ':' + row.periodIndex; }
+    var counts = new Map();
+    candidate.rows.forEach(function (row) { counts.set(slot(row), (counts.get(slot(row)) || 0) + 1); });
+    return page.rows.every(function (row) {
+      var key = slot(row), remaining = counts.get(key) || 0;
+      counts.set(key, remaining - 1);
+      return remaining > 0;
+    }) ? candidate : page;
+  }
+
   function passQuality(page) {
     var days = {};
     page.items.forEach(function (i) { var d = global.TimetableParse.dayOf(i.s); if (d >= 0) days[d] = true; });
@@ -397,6 +463,10 @@
         if (progress) progress({ status: 'refining dense table layout', progress: 0.78 });
         var alt = await runPass(worker, readingCanvas, canvas, hLines, vLines, 6);
         if (passQuality(alt) > passQuality(page)) page = alt;
+      }
+      if (!probe && page.rows.length && page.vLines.length >= 6) {
+        await worker.setParameters({ tessedit_pageseg_mode: '6' });
+        page = await readColumns(worker, page, readingCanvas);
       }
       return page;
     } finally {

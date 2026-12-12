@@ -5984,12 +5984,12 @@ html[data-theme="light"] body[data-view="folio"] {
 html[data-theme="dark"] body[data-view="folio"] {
   --notes-bar-bg: #03040b; --notes-bar-text: #eef2ff; --notes-bar-muted: #a3b0d2;
 }
-html[data-theme][data-surface][data-nav] body[data-view="folio"],
-html[data-theme][data-surface][data-nav] body[data-view="folio"] #app {
+html[data-theme][data-surface][data-nav] body[data-view="folio"]:not([data-notes-mode="list"]),
+html[data-theme][data-surface][data-nav] body[data-view="folio"]:not([data-notes-mode="list"]) #app {
   --floating-bar-bg: var(--notes-bar-bg); background: #03040b !important; background-image: none !important;
 }
-body[data-view="folio"]::before,
-body[data-view="folio"]::after { display: none !important; content: none !important; }
+body[data-view="folio"]:not([data-notes-mode="list"])::before,
+body[data-view="folio"]:not([data-notes-mode="list"])::after { display: none !important; content: none !important; }
 html[data-theme][data-surface][data-nav] body[data-view="folio"] :is(.topbar,.tabbar,.sidebar) {
   background: var(--notes-bar-bg) !important; background-image: none !important;
   color: var(--notes-bar-text) !important; transition: none !important;
@@ -9599,3 +9599,28 @@ html[data-theme="dark"] .guide-card {
     padding: 9px 12px;
   }
 }
+
+/* All drawer links remain reachable on short landscape and cover screens. */
+@media (max-width: 760px), (max-height: 499px) {
+  :root { --sp-drawer: 1; }
+}
+#sidebar.is-open { overflow-y: auto; overscroll-behavior-y: contain; }
+#sidebar.is-open > * { flex-shrink: 0; }
+.appearance-sample { pointer-events: none; }
+
+/* Anchor the course stripe to the complete timetable cell, including extra height from its neighbors. */
+.tt .tt__cell { position: relative; }
+.tt .tt__cell[style*="--lesson-color"]::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 3px;
+  background: var(--lesson-color); pointer-events: none;
+}
+.tt .tt__cell .tt__subject { border-left-width: 0; }
+.ttday__row { padding-block: 0; }
+.ttday__row .ttday__sub {
+  align-self: stretch; justify-content: center; padding-block: 7px;
+  border-left: 3px solid var(--lesson-color);
+}
+
+/* A background reminder cannot cover the active dialog's controls. Keep validation errors readable. */
+body:has(#modalRoot .dlg.is-in) #toastRoot .toast:not(.toast--error):not(.toast--warn) { visibility: hidden; }
+body:has(#modalRoot .dlg.is-in) #toastRoot .toast { pointer-events: none; }

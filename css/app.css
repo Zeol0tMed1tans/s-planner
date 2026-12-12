@@ -6649,22 +6649,22 @@ html[data-nav="solid"] .sidebar .navitem.is-active {
 /* Notes Galaxy view sits over the dark 3D Milky Way even in Light theme:
    scoped to [data-notes-renderer="reference"] so switching to Notes List in Light theme
    restores matching Light Reflective Liquid Glass on the topbar & sidebar! */
-html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .topbar {
+html[data-theme][data-surface]:where(:not([data-skin="gnome"])) body[data-view="folio"][data-notes-renderer="reference"] .topbar {
   background-color: rgba(14, 21, 40, .74) !important;
   background-image: linear-gradient(135deg, rgba(255,255,255,.12) 0%, transparent 48%) !important;
   border-color: rgba(188, 210, 255, .20) !important;
   color: #f4f7ff !important;
 }
-html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .topbar :is(#topbar-title, .topbar__title) { color: #f4f7ff !important; }
-html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .topbar :is(#topbar-sub, .topbar__sub) { color: #b7c8ec !important; }
-html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .topbar :is(.iconbtn, .iconbtn.topbar__noteadd, .iconbtn.topbar__sync, .searchbox .searchbox__go.iconbtn) {
+html[data-theme][data-surface]:where(:not([data-skin="gnome"])) body[data-view="folio"][data-notes-renderer="reference"] .topbar :is(#topbar-title, .topbar__title) { color: #f4f7ff !important; }
+html[data-theme][data-surface]:where(:not([data-skin="gnome"])) body[data-view="folio"][data-notes-renderer="reference"] .topbar :is(#topbar-sub, .topbar__sub) { color: #b7c8ec !important; }
+html[data-theme][data-surface]:where(:not([data-skin="gnome"])) body[data-view="folio"][data-notes-renderer="reference"] .topbar :is(.iconbtn, .iconbtn.topbar__noteadd, .iconbtn.topbar__sync, .searchbox .searchbox__go.iconbtn) {
   background-color: rgba(34, 48, 82, .72) !important;
   background-image: linear-gradient(135deg, rgba(255,255,255,.16) 0%, transparent 56%) !important;
   border: 1px solid rgba(190, 212, 255, .26) !important;
   color: #f2f6ff !important;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.22) !important;
 }
-html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .topbar :is(.iconbtn, .iconbtn.topbar__noteadd, .iconbtn.topbar__sync, .searchbox .searchbox__go.iconbtn) svg {
+html[data-theme][data-surface]:where(:not([data-skin="gnome"])) body[data-view="folio"][data-notes-renderer="reference"] .topbar :is(.iconbtn, .iconbtn.topbar__noteadd, .iconbtn.topbar__sync, .searchbox .searchbox__go.iconbtn) svg {
   color: #f2f6ff !important;
 }
 html[data-theme][data-surface] body[data-view="folio"][data-notes-renderer="reference"] .sidebar {
@@ -8275,3 +8275,28 @@ html[data-surface="glass"] .scrim {
     display: none !important;
   }
 }
+
+/* All drawer links remain reachable on short landscape and cover screens. */
+@media (max-width: 760px), (max-height: 499px) {
+  :root { --sp-drawer: 1; }
+}
+#sidebar.is-open { overflow-y: auto; overscroll-behavior-y: contain; }
+#sidebar.is-open > * { flex-shrink: 0; }
+.appearance-sample { pointer-events: none; }
+
+/* Anchor the course stripe to the complete timetable cell, including extra height from its neighbors. */
+.tt .tt__cell { position: relative; }
+.tt .tt__cell[style*="--lesson-color"]::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 3px;
+  background: var(--lesson-color); pointer-events: none;
+}
+.tt .tt__cell .tt__subject { border-left-width: 0; }
+.ttday__row { padding-block: 0; }
+.ttday__row .ttday__sub {
+  align-self: stretch; justify-content: center; padding-block: 7px;
+  border-left: 3px solid var(--lesson-color);
+}
+
+/* A background reminder cannot cover the active dialog's controls. Keep validation errors readable. */
+body:has(#modalRoot .dlg.is-in) #toastRoot .toast:not(.toast--error):not(.toast--warn) { visibility: hidden; }
+body:has(#modalRoot .dlg.is-in) #toastRoot .toast { pointer-events: none; }

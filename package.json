@@ -7,7 +7,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/engine.test.js && node test/shsid-gpa.test.js && node test/audit.test.js && node test/dom.test.js && node test/theme.test.js && node test/subject.test.js && node test/folio-ownership.test.js && node test/migrate.test.js && node test/safety.test.js && node test/grammar.test.js && node test/design.test.js && node test/interact.test.js && node test/relay.test.js && node test/sync.test.js && node test/desktop-shell.test.js && node test/update-safety.test.js"
+    "test": "node --test",
+    "qa": "node qa/run.js"
   },
   "engines": {
     "node": ">=18"

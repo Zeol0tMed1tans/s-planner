@@ -29,49 +29,48 @@
     } catch (e) {}
     return t.replace(/\s+/g, " ").toLowerCase();
   }
-  async function d(e, t, n) {
-    var a = await e.getOperatorList(), r = n.OPS, i = [], o = [];
-    function d(e, t, n) {
-      return [ e[0] * t + e[2] * n + e[4], e[1] * t + e[3] * n + e[5] ];
+  async function gridLines(page, viewport, pdf) {
+    const ops = pdf.OPS, list = await page.getOperatorList();
+    const horizontal = [], vertical = [], stack = [];
+    let transform = [1, 0, 0, 1, 0, 0];
+    function point(x, y) {
+      const m = transform;
+      return viewport.convertToViewportPoint(m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]);
     }
-    function l(e, n) {
-      var a = n[0] - e[0], r = n[1] - e[1];
-      Math.abs(a) >= 50 && Math.abs(r) < 4 && i.push(t.height - (e[1] + n[1]) / 2), Math.abs(r) >= 40 && Math.abs(a) < 4 && o.push((e[0] + n[0]) / 2);
+    function segment(a, b) {
+      if (Math.abs(a[0]-b[0]) >= 50 && Math.abs(a[1]-b[1]) < 2) horizontal.push((a[1]+b[1])/2);
+      if (Math.abs(a[1]-b[1]) >= 40 && Math.abs(a[0]-b[0]) < 2) vertical.push((a[0]+b[0])/2);
     }
-    var s = [ 1, 0, 0, 1, 0, 0 ], c = [];
-    function u(e) {
-      return e.sort(function(e, t) {
-        return e - t;
-      }).filter(function(e, t, n) {
-        return isFinite(e) && (!t || Math.abs(e - n[t - 1]) > 1);
-      });
+    list.fnArray.forEach(function (op, index) {
+      const args = list.argsArray[index];
+      if (op === ops.save) stack.push(transform);
+      else if (op === ops.restore) transform = stack.pop() || [1,0,0,1,0,0];
+      else if (op === ops.transform) transform = pdf.Util.transform(transform, args);
+      else if (op === ops.constructPath) {
+        const coords = args[1]; let offset = 0, start, last;
+        args[0].forEach(function (command) {
+          const x = coords[offset], y = coords[offset+1];
+          if (command === ops.rectangle) {
+            const x2 = x+coords[offset+2], y2 = y+coords[offset+3];
+            const corners = [point(x,y),point(x2,y),point(x2,y2),point(x,y2)];
+            corners.forEach((corner, i) => segment(corner, corners[(i+1)%4]));
+            offset += 4;
+          } else if (command === ops.moveTo) { start = last = point(x,y); offset += 2; }
+          else if (command === ops.lineTo) { const next = point(x,y); if (last) segment(last,next); last=next; offset+=2; }
+          else if (command === ops.closePath) { if (last && start) segment(last,start); last=start; }
+          else { offset += command === ops.curveTo ? 6 : 4; last=point(coords[offset-2],coords[offset-1]); }
+        });
+      }
+    });
+    function unique(lines) {
+      return lines.sort((a,b) => a-b).filter((v,i,arr) => !i || v-arr[i-1]>1);
     }
-    return a.fnArray.forEach(function(e, t) {
-      var n = a.argsArray[t];
-      if (e !== r.save) if (e !== r.restore) {
-        if (e === r.transform) return o = n, void (s = [ (i = s)[0] * o[0] + i[2] * o[1], i[1] * o[0] + i[3] * o[1], i[0] * o[2] + i[2] * o[3], i[1] * o[2] + i[3] * o[3], i[0] * o[4] + i[2] * o[5] + i[4], i[1] * o[4] + i[3] * o[5] + i[5] ]);
-        var i, o;
-        if (e === r.constructPath) {
-          var u = n[0], p = n[1], h = 0, m = null;
-          u.forEach(function(e) {
-            if (e === r.rectangle) {
-              var t = p[h], n = p[h + 1], a = p[h + 2], i = p[h + 3];
-              return l(d(s, t, n), d(s, t + a, n + i)), h += 4, void (m = null);
-            }
-            if (e === r.moveTo) return m = d(s, p[h], p[h + 1]), void (h += 2);
-            if (e === r.lineTo) {
-              var o = d(s, p[h], p[h + 1]);
-              return m && l(m, o), m = o, void (h += 2);
-            }
-            return e === r.curveTo ? (h += 6, void (m = null)) : e === r.curveTo2 || e === r.curveTo3 ? (h += 4, 
-            void (m = null)) : void (e === r.closePath && (m = null));
-          });
-        }
-      } else s = c.pop() || s; else c.push(s.slice());
-    }), {
-      hLines: u(i),
-      vLines: u(o)
-    };
+    return { hLines: unique(horizontal), vLines: unique(vertical) };
+  }
+  function hasInk(canvas) {
+    const image = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+    for (let i=0; i<image.length; i+=16) if (image[i+3] > 32 && image[i]+image[i+1]+image[i+2] < 640) return true;
+    return false;
   }
   async function l(t) {
     for (var n = await (e.pdfjsLib ? Promise.resolve(e.pdfjsLib) : a || (a = new Promise(function(t, n) {
@@ -91,30 +90,31 @@
     }).promise, l = [], s = [], c = 1; c <= o.numPages; c++) {
       var u = await o.getPage(c), p = u.getViewport({
         scale: 1
-      }), h = await u.getTextContent(), m = await d(u, p, n), f = h.items.filter(function(e) {
+      }), h = await u.getTextContent(), m = await gridLines(u, p, n), f = h.items.filter(function(e) {
         return e.str.trim();
       }).map(function(e) {
         return {
           s: e.str,
-          x: e.transform[4],
-          y: p.height - e.transform[5],
-          w: e.width
+          x: p.convertToViewportPoint(e.transform[4],e.transform[5])[0],
+          y: p.convertToViewportPoint(e.transform[4],e.transform[5])[1],
+          h: e.height, w: e.width
         };
       });
-      if (l.push({
+      if (f.length >= 8) l.push({
         width: p.width,
         height: p.height,
         hLines: m.hLines,
         vLines: m.vLines,
         items: f
-      }), f.length < 8) {
+      });
+      else {
         var v = Math.min(2.5, 1800 / p.width), _ = u.getViewport({
           scale: v
         }), g = r("canvas");
         g.width = _.width, g.height = _.height, await u.render({
           canvasContext: g.getContext("2d"),
           viewport: _
-        }).promise, s.push({
+        }).promise, hasInk(g) && s.push({
           page: c,
           canvas: g
         });
@@ -132,6 +132,7 @@
         viewport: _
       }).promise;
     }
+    await o.destroy();
     return {
       pages: l,
       preview: b,
@@ -260,6 +261,7 @@
               var t = r("td"), n = document.createElement("input");
               n.className = "input", n.value = a[e[0]] || "", n.placeholder = e[1], n.addEventListener("input", function() {
                 a[e[0]] = n.value.trim(), a.confirmed = !1;
+                if (e[0] === 'subject') a.subjectEn = '';
               }), t.appendChild(n), d.appendChild(t);
             });
             var p = r("td"), h = document.createElement("select");
@@ -343,7 +345,7 @@
             var l = document.createElement("input");
             l.className = "input ttimp__subj", l.setAttribute("list", "ttimp-subj-list"), l.setAttribute("aria-label", i("Subject, day " + (t.day + 1) + ", period " + t.periodIndex, "星期 " + (t.day + 1) + " 第 " + t.periodIndex + " 节科目")), 
             l.placeholder = i("+ add", "+ 添加"), l.value = t.subject || "", l.addEventListener("input", function() {
-              t._blank && (t._blank = !1, v.push(t)), t.subject = l.value.trim(), t.confirmed = !!t.subject, 
+              t._blank && (t._blank = !1, v.push(t)), t.subjectEn = "", t.subject = l.value.trim(), t.confirmed = !!t.subject,
               t.reviewRequired = !1, a.classList.toggle("needs-review", !1);
             }), a.appendChild(l);
             var s = r("div", "ttimp__more is-open");
@@ -362,7 +364,7 @@
         }), n;
       }
       function P() {
-        var e = {}, t = [];
+        var e = Object.create(null), t = [];
         return v.forEach(function(n) {
           var a = (n.subject || "").trim();
           a && !e[a] && (e[a] = !0, t.push(a));
@@ -370,9 +372,9 @@
       }
       function F() {
         N.textContent = "";
-        var t = P();
+        var t = P(), vRows = v;
         if (t.length) {
-          N._maps = {}, N.appendChild(r("h3", "ttimp__h", i("Subject sync", "科目同步"))), N.appendChild(r("p", "ttimp__hint", i("For each scanned subject, choose an existing course or create a new one. A course code helps distinguish separate sections with the same name. Old records move only when you select them.", "为每个扫描科目选择现有课程或新建课程。同名的不同班级可用课程代码区分；只有明确选择后才迁移旧记录。")));
+          N._maps = Object.create(null), N.appendChild(r("h3", "ttimp__h", i("Subject sync", "科目同步"))), N.appendChild(r("p", "ttimp__hint", i("For each scanned subject, choose an existing course or create a new one. A course code helps distinguish separate sections with the same name. Old records move only when you select them.", "为每个扫描科目选择现有课程或新建课程。同名的不同班级可用课程代码区分；只有明确选择后才迁移旧记录。")));
           var n = e.Store.all("subjects").filter(function(e) {
             return !e.archived;
           });
@@ -390,14 +392,14 @@
             d.appendChild(c), d.appendChild(u);
             var p = document.createElement("select");
             p.className = "input";
-            var h = o(e), m = n.filter(function(e) {
+            var h = o(e), translated = o((vRows.find(row => row.subject === e) || {}).subjectEn), m = n.filter(function(e) {
               return [ e.name, e.nameZh ].some(function(e) {
-                return o(e) === h;
+                return o(e) === h || (translated && o(e) === translated);
               });
             }), f = 1 === m.length ? m[0] : null;
             m.length > 1 && p.appendChild(new Option(i("Choose a course…", "请选择具体课程…"), "")), 
             n.forEach(function(sub) {
-              p.appendChild(new Option(sub.name + (sub.nameZh ? " / " + sub.nameZh : "") + (sub.code ? e.I18N.sep(" · ") + sub.code : ""), sub.id));
+              p.appendChild(new Option(sub.name + (sub.nameZh && sub.nameZh !== sub.name ? " / " + sub.nameZh : "") + (sub.code ? " · " + sub.code : ""), sub.id));
             }), l.checked = !!f, s.checked = !f, p.value = f ? f.id : "", p.disabled = !f;
             var v = document.createElement("input");
             v.className = "input", v.type = "text", v.maxLength = 60, v.placeholder = i("Course code for a new subject (needed to distinguish same-name sections)", "新科目课程代码（区分同名班级时填写）");
@@ -405,6 +407,7 @@
             _.className = "input", _.appendChild(new Option(i("Name: from PDF", "名称：用 PDF 名称"), "pdf")), 
             _.appendChild(new Option(i("Name: from existing course", "名称：用现有课程"), "existing"));
             var g = document.createElement("select");
+            _.value = f ? "existing" : "pdf";
             g.className = "input", g.appendChild(new Option(i("Move no old records", "不迁移旧记录"), "")), 
             n.forEach(function(e) {
               g.appendChild(new Option(e.name, e.id));
@@ -462,7 +465,7 @@
               var a = await l(t);
               f.appendChild(a.preview);
               var r = e.TimetableParse.parsePages(a.pages);
-              if (!r.length && a.scans.length) for (var o = await c(), d = 0; d < a.scans.length; d++) {
+              if (a.scans.length) for (var o = await c(), d = 0; d < a.scans.length; d++) {
                 p.textContent = i("Scanning page " + a.scans[d].page + " on this device…", "正在本机识别第 " + a.scans[d].page + " 页…");
                 var s = await o.recogniseCanvas(a.scans[d].canvas, v);
                 if (n !== R) return;
@@ -577,6 +580,20 @@
           var t = v.filter(function(e) {
             return e.subject;
           });
+          if (t.some(row => row.parseMethod === 'ocr-layout' && !row.confirmed)) {
+            p.textContent = i("Review the highlighted scan results and check the rows before importing.", "请核对高亮的识别结果，勾选后再导入。");
+            return;
+          }
+          var slots = new Set();
+          if (t.some(function (row) {
+            var slot = [row.day, row.periodIndex, row.week].join('|');
+            if (slots.has(slot)) return true;
+            slots.add(slot);
+            return false;
+          })) {
+            p.textContent = i("Two rows use the same day, period and week. Correct their weeks or remove the extra row.", "两行占用了同一天、课时和周次，请修正周次或移除重复行。");
+            return;
+          }
           if (t.length) try {
             var n = e.Store.all("periods").slice(), a = {};
             n.forEach(function(e) {
@@ -586,41 +603,33 @@
             r.forEach(function(e) {
               d[e.id] = e;
             });
-            var l = {}, s = e.Store.settings(), c = N._maps || {}, u = P();
+            var scanned = new Map();
+            t.forEach(row => { if (!scanned.has(row.subject)) scanned.set(row.subject, row); });
+            function names(label, mapping) {
+              var linked = mapping.target.value && d[mapping.target.value];
+              var kept = mapping.nameSrc.value === 'existing' && linked;
+              return {
+                name: kept ? linked.name : scanned.get(label).subjectEn || label,
+                nameZh: kept ? linked.nameZh || '' : /[\u4e00-\u9fff]/.test(label) ? label : '',
+                code: String(mapping.courseCode.value || '').trim()
+              };
+            }
+            var l = Object.create(null), c = N._maps || {}, u = P();
             if (u.some(function(e) {
               return !c[e];
             })) return F(), void (p.textContent = i("Subject names changed. Review the refreshed subject mapping, then import again.", "科目名称已变化。请检查更新后的科目映射，再次点击导入。"));
-            var h = "", m = [];
+            var h = "";
             if (u.forEach(function(t) {
               if (!h) {
                 var n = c[t];
                 if ("sync" !== n.mode()) {
-                  var a = "existing" === n.nameSrc.value && n.target.value ? (d[n.target.value] || {}).name : "", r = String("existing" === n.nameSrc.value && a || t).trim(), l = String(n.courseCode.value || "").trim();
-                  if (r) {
-                    var s = {
-                      name: r,
-                      nameZh: /[\u4e00-\u9fa5]/.test(r) ? r : "",
-                      code: l
-                    };
-                    if (e.Store.findSubjectDuplicate(s)) h = i("A subject with that name and course code already exists. Sync it to the existing course or enter a distinct course code.", "已有相同名称和课程代码的科目。请同步到现有科目，或填写不同课程代码。"); else {
-                      var u = o(r) + "|" + o(l);
-                      m.some(function(e) {
-                        return e.key === u;
-                      }) ? h = i("Two imported names resolve to the same new subject. Map them to one existing course or use distinct course codes.", "两个导入名称会创建同一科目。请将它们映射到同一现有科目，或使用不同课程代码。") : m.push({
-                        key: u,
-                        name: r,
-                        code: l
-                      });
-                    }
-                  } else h = i("A new subject needs a name.", "新科目必须填写名称。");
+                  var candidate = names(t, n);
+                  if (e.Store.findSubjectDuplicate(candidate)) h = i("That course already exists. Select it or enter a separate course code.", "该科目已存在，请选择现有科目或填写不同课程代码。");
                 } else {
                   var p = e.Store.get("subjects", n.target.value);
                   if (!p) return void (h = i("Choose an existing course for every “Sync existing” row.", "每个“同步现有课程”项目都必须选择一个科目。"));
-                  if ("pdf" === n.nameSrc.value && t && t !== p.name) {
-                    var f = {
-                      name: t
-                    };
-                    /[\u4e00-\u9fa5]/.test(t) && (f.nameZh = t), e.Store.findSubjectDuplicate(Object.assign({}, p, f), p.id) && (h = i("That name and course code already belong to another subject. Choose the existing course or keep its current name.", "该名称和课程代码已属于另一科目。请选择现有科目，或保留当前名称。"));
+                  if (n.nameSrc.value === 'pdf' && e.Store.findSubjectDuplicate(Object.assign({}, names(t, n), { code: p.code }), p.id)) {
+                    h = i("Another course already has that name and code. Choose the existing name or course.", "该名称和课程代码已被占用，请保留现有名称或选择已有科目。");
                   }
                 }
               }
@@ -630,30 +639,37 @@
                 archived: !0
               }));
             }
+            var created = new Set();
             var snapAt = (e.Store.snapshot("pre-timetable-import") || {}).at, wrote = !0;
             u.forEach(function(t) {
               var n = c[t];
               if ("sync" === n.mode()) {
                 var a = n.target.value, r = d[a];
-                if ("pdf" === n.nameSrc.value && t && t !== r.name) {
-                  var o = {
-                    name: t
-                  };
-                  /[\u4e00-\u9fa5]/.test(t) && (o.nameZh = t), e.Store.patch("subjects", a, o), d[a] = Object.assign({}, r, o);
+                var fields = {};
+                if (n.nameSrc.value === 'pdf') {
+                  fields.name = names(t, n).name;
+                  fields.nameZh = names(t, n).nameZh;
+                }
+                if (!r.teacher && scanned.get(t).teacher) fields.teacher = scanned.get(t).teacher;
+                if (!r.room && scanned.get(t).room) fields.room = scanned.get(t).room;
+                if (Object.keys(fields).length) {
+                  e.Store.patch("subjects", a, fields);
+                  e.Store.syncLessonsWithSubject(a, r, e.Store.get("subjects", a));
+                  d[a] = e.Store.get("subjects", a);
                 }
                 return l[t] = a, void g(n.move.value, a);
               }
-              var u = "existing" === n.nameSrc.value && n.target.value ? (d[n.target.value] || {}).name : "", p = String("existing" === n.nameSrc.value && u || t).trim(), h = e.Store.addSubject({
-                name: p,
-                nameZh: /[\u4e00-\u9fa5]/.test(p) ? p : "",
-                code: String(n.courseCode.value || "").trim(),
-                teacher: s.teacher || "",
-                room: "",
-                color: e.Theme && e.Theme.read && e.Theme.read().hex || "#2447f0",
-                archived: !1
-              });
-              if (!h.ok) throw new Error(i("Subject changed while the import was open. Review the mapping and try again.", "导入期间科目信息发生变化，请重新检查映射后再试。"));
+              var candidate = names(t, n);
+              var h = e.Store.addSubject(Object.assign(candidate, {
+                teacher: scanned.get(t).teacher || "", room: scanned.get(t).room || "",
+                color: e.U.colorFor(candidate.name), archived: false
+              }));
+              // Only coalesce aliases created by this import. Existing sections require an explicit mapping.
+              if (!h.ok && !(h.duplicate && h.subject && created.has(h.subject.id))) {
+                throw new Error(i("The course mapping changed. Review it and retry.", "课程映射已改变，请重新核对。"));
+              }
               var m = h.subject;
+              created.add(m.id);
               d[m.id] = m, l[t] = m.id, g(n.move.value, m.id);
             });
             var f = 0, _ = 0;
@@ -673,8 +689,8 @@
                 periodId: n.id,
                 day: t.day,
                 week: t.week,
-                teacher: t.teacher || "",
-                room: t.room || "",
+                teacher: d[r].teacher || t.teacher || "",
+                room: d[r].room || t.room || "",
                 note: t.note || ""
               }), f++);
             }), t.some(function(e) {

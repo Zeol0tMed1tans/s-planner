@@ -1,0 +1,43 @@
+name: Planner release checks
+on: [pull_request, workflow_dispatch]
+concurrency:
+  group: planner-release-checks-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  logic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+  browser:
+    needs: logic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [phone-small, phone, phone-landscape, fold-cover, fold-open, fold-portrait, ipad, ipad-landscape, laptop, desktop]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: qa/package-lock.json
+      - run: npm ci --prefix qa
+      - run: qa/node_modules/.bin/playwright-core install --with-deps chromium
+      - run: npm run qa
+        env:
+          QA_PROFILES: ${{ matrix.profile }}
+          QA_OUTPUT: ${{ runner.temp }}/planner-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: planner-qa-${{ matrix.profile }}
+          path: ${{ runner.temp }}/planner-evidence
+          retention-days: 14

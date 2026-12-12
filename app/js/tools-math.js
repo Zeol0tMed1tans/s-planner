@@ -710,11 +710,15 @@
             var v = SC.parseBase(raw, r[1]);
             value = v;
             rows.forEach(function (r2) {
+              inputs[r2[1]].removeAttribute('aria-invalid');
               if (r2[1] !== r[1]) inputs[r2[1]].value = SC.toBase(v, r2[1]);
             });
             bitRow.textContent = bits(v);
           } catch (e) {
-            bitRow.textContent = T('calc_syntax');
+            f._input.setAttribute('aria-invalid', String(f._input.value !== ''));
+            rows.forEach(function (other) { if (other[1] !== r[1]) inputs[other[1]].value = ''; });
+            bitRow.textContent = f._input.value ? T('calc_error') : '—';
+            value = null;
           }
         });
         inputs[r[1]] = f._input;
@@ -918,7 +922,7 @@
 
       function parse(s) {
         return String(s).split(/[,\s;]+/).filter(function (t) { return t.trim() !== ''; })
-          .map(Number).filter(function (v) { return !isNaN(v) && isFinite(v); });
+          .map(Number);
       }
 
       function row(k, v) {
@@ -933,14 +937,12 @@
         st.y = fY._input.value;
         out.innerHTML = '';
         var xs = parse(st.x), ys = parse(st.y);
-        if (st.twoVar && ys.length !== xs.length) {
-          var warn = el('div', 'banner banner--warn');
-          warn.textContent = ZH()
-            ? '2 变量回归需要 x（' + xs.length + ' 个）和 y（' + ys.length + ' 个）数量相同。'
-            : '2-variable regression needs the same number of x (' + xs.length + ') and y (' + ys.length + ') values.';
-          out.appendChild(warn);
+        if (!xs.every(Number.isFinite) || (st.twoVar && (!ys.every(Number.isFinite) || xs.length !== ys.length))) {
+          out.textContent = global.I18N.getLang() === 'zh' ? '请输入有效数字，回归分析的两列须逐项配对。'
+            : 'Use finite numbers and enter one y value for each x in regression.';
+          return;
         }
-        var r = SC.stat(xs, st.twoVar && ys.length === xs.length ? ys : null);
+        var r = SC.stat(xs, st.twoVar ? ys : null);
         if (!r) { out.appendChild(global.UI.empty(T('empty'))); return; }
         row('n', r.n);
         if (r.meanY !== undefined) {
@@ -948,14 +950,14 @@
           row('y\u0304', SC.format(r.meanY, { dp: 6 }));
           row('\u03C3x', SC.format(r.sdX, { dp: 6 }));
           row('\u03C3y', SC.format(r.sdY, { dp: 6 }));
-          row('r', r.r === null ? '\u2014' : SC.format(r.r, { dp: 6 }));
-          row('y = ax + b', r.b === null ? '\u2014' : ('a=' + SC.format(r.b, { dp: 6 }) + ', b=' + SC.format(r.a, { dp: 6 })));
+          row('r', Number.isFinite(r.r) ? SC.format(r.r, { dp: 6 }) : '—');
+          row('y = ax + b', Number.isFinite(r.b) ? 'a=' + SC.format(r.b, { dp: 6 }) + ', b=' + SC.format(r.a, { dp: 6 }) : '—');
         } else {
           row('\u03A3x', SC.format(r.sum, { dp: 6 }));
           row('\u03A3x\u00B2', SC.format(r.sumSq, { dp: 6 }));
           row('x\u0304', SC.format(r.mean, { dp: 6 }));
           row('\u03C3x', SC.format(r.sd, { dp: 6 }));
-          row('sx', SC.format(r.sampleSd, { dp: 6 }));
+          row('sx', r.n > 1 ? SC.format(r.sampleSd, { dp: 6 }) : '—');
           row('min', SC.format(r.min));
           row('Q\u2081', SC.format(r.q1, { dp: 4 }));
           row('median', SC.format(r.median, { dp: 4 }));
@@ -988,7 +990,7 @@
     time: { name: { en: 'Time', zh: '时间' }, base: 's', units: { s: 1, min: 60, h: 3600, day: 86400, week: 604800 } },
     energy: { name: { en: 'Energy', zh: '能量' }, base: 'J', units: { J: 1, kJ: 1000, cal: 4.184, kcal: 4184, Wh: 3600, kWh: 3.6e6, eV: 1.602176634e-19 } },
     pressure: { name: { en: 'Pressure', zh: '压强' }, base: 'Pa', units: { Pa: 1, kPa: 1000, bar: 100000, atm: 101325, psi: 6894.757293168, mmHg: 133.322387415 } },
-    data: { name: { en: 'Data', zh: '数据' }, base: 'B', units: { B: 1, KB: 1024, MB: 1048576, GB: 1073741824, TB: 1099511627776, bit: 0.125 } },
+    data: { name: { en: 'Data', zh: '数据' }, base: 'B', units: { B: 1, KB: 1000, MB: 1e6, GB: 1e9, TB: 1e12, KiB: 1024, MiB: 1048576, GiB: 1073741824, TiB: 1099511627776, bit: 0.125 } },
     angle: { name: { en: 'Angle', zh: '角度' }, base: 'deg', units: { deg: 1, rad: 57.29577951308232, grad: 0.9, turn: 360 } }
   };
 
