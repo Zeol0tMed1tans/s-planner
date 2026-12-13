@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
+<title>S-Planner 手机版</title>
+<meta name="description" content="S-Planner 手机版 —— 课表、作业、成绩与 41 个学习工具。">
+<meta name="theme-color" content="#0b0e17">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="S-Planner 手机版">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="167x167" href="icons/apple-touch-icon-167.png">
+<style>
+  /* This page is only a viewport; the application is index.html, the exact
+     same files the iPad build serves. Nothing here restyles it.
+
+     A phone-width viewport is what makes it BE the phone version: the app's
+     layout is chosen from viewport width, so rendering it at 390px produces
+     the phone shell on any device — including a desktop browser, where you
+     would otherwise get the desktop layout. */
+  html, body { margin: 0; height: 100%; background: #0b0e17; }
+  body {
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+
+  .viewport {
+    position: relative;
+    width: 100vw;
+    height: 100dvh;
+    background: #ffffff;
+    overflow: hidden;
+    isolation: isolate;
+  }
+  .viewport iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #ffffff;
+  }
+
+  /* Wider than a phone: present it as one — 390 x 844, the viewport the phone
+     shell is designed against. */
+  @media (min-width: 520px) {
+    .viewport {
+      width: 390px;
+      height: min(844px, calc(100dvh - 56px));
+      border-radius: 30px;
+      box-shadow:
+        0 0 0 1px rgba(255, 255, 255, .07),
+        0 40px 90px -40px rgba(0, 0, 0, .85),
+        0 10px 30px -12px rgba(0, 0, 0, .6);
+    }
+  }
+
+  /* Landscape phones: full-bleed, just never taller than the screen. */
+  @media (max-height: 520px) {
+    .viewport { width: 100vw; height: 100dvh; border-radius: 0; box-shadow: none; }
+  }
+
+  .hint {
+    position: fixed; left: 0; right: 0; bottom: 12px;
+    text-align: center; font-size: 11.5px; letter-spacing: .02em;
+    color: rgba(255, 255, 255, .34);
+    pointer-events: none;
+  }
+  @media (max-width: 519px), (max-height: 520px) { .hint { display: none; } }
+</style>
+</head>
+<body>
+  <div class="viewport">
+    <iframe src="index.html" title="S-Planner 手机版" allow="clipboard-write; clipboard-read"></iframe>
+  </div>
+  <p class="hint">手机版 · 在手机上打开会自动全屏</p>
+</body>
+</html>

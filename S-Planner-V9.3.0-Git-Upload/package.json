@@ -1,0 +1,25 @@
+{
+  "name": "sams-planner",
+  "private": true,
+  "version": "2.1.0",
+  "author": "Sam Jiang",
+  "description": "S-Planner — a high-school planner that syncs between laptop and phone. server.js serves the app and is the real-time sync relay; it has no runtime dependencies.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "qa": "node qa/run.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "jsdom": "^30.1.2",
+    "terser": "^5.51.2",
+    "three": "^0.187.0"
+  },
+  "dependencies": {
+    "playwright-core": "^1.64.1"
+  }
+}

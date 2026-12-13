@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5, interactive-widget=resizes-content">
+<title>S-Planner</title>
+<meta name="description" content="S-Planner — a study operating system for high school: timetable, homework, grades and 41 study tools, synced across your laptop and phone.">
+<meta name="author" content="[Author 1], [Author 2], [Author 3], [Author 4]">
+<meta name="theme-color" content="#f2f4f8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07080d">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="S-Planner">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="application-name" content="S-Planner">
+<meta name="format-detection" content="telephone=no">
+<script>
+  /* A home-screen app may start from manifest start_url without the original
+     query. Restore the public access parameter before any asset is requested;
+     all other parameters, including the update cache-buster, stay intact. */
+  (function () {
+    var required = {
+      'https://splanner-lumen.apps.workbuddy.host': 'MX6H4S74HM',
+      'https://splanner-lumen-backup.apps.workbuddy.host': 'VMXY4DXW56'
+    }[location.origin];
+    if (!required || !/^https?:$/.test(location.protocol)) return;
+    var target = new URL(location.href);
+    if (target.searchParams.get('sharecode')) return;
+    target.searchParams.set('sharecode', required);
+    location.replace(target.href);
+  })();
+</script>
+<!-- The gateway may consume sharecode before forwarding a request to the app.
+     Build the install manifest on the device instead of asking the server to
+     guess which shared entry launched this page. stamp-html.js embeds the
+     canonical manifest below, so there is no second manifest to maintain. -->
+<script id="manifest-data" type="application/json">{"id":"sams-planner","name":"S-Planner","short_name":"S-Planner","description":"A study operating system for high school: master timetable, homework, grades, exam letters and 41 study tools — synced live between your laptop, phone and iPad.","lang":"en","dir":"ltr","start_url":"./index.html","scope":"./","display":"standalone","display_override":["window-controls-overlay","standalone","minimal-ui","browser"],"orientation":"any","background_color":"#f2f4f8","theme_color":"#f2f4f8","categories":["education","productivity"],"prefer_related_applications":false,"icons":[{"src":"icons/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"},{"src":"icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"icons/maskable-192.png","sizes":"192x192","type":"image/png","purpose":"maskable"},{"src":"icons/maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"},{"src":"icons/apple-touch-icon.png","sizes":"180x180","type":"image/png","purpose":"any"},{"src":"icons/apple-touch-icon-167.png","sizes":"167x167","type":"image/png","purpose":"any"}],"shortcuts":[{"name":"Calendar","short_name":"Calendar","url":"./index.html#calendar"},{"name":"Homework","short_name":"Homework","url":"./index.html#homework"},{"name":"Finished work","short_name":"Finished","url":"./index.html#finished"},{"name":"Grades","short_name":"Grades","url":"./index.html#grades"},{"name":"Tools","short_name":"Tools","url":"./index.html#tools"}]}</script>
+<script>
+  (function () {
+    if (!/^https?:$/.test(location.protocol)) return;
+    var data = JSON.parse(document.getElementById('manifest-data').textContent);
+    var start = new URL('index.html', location.href);
+    var code = new URL(location.href).searchParams.get('sharecode');
+    if (code) start.searchParams.set('sharecode', code);
+    /* Keep the original install identity. V8.1.9 accidentally derived the id
+       from start_url, which can make a home-screen app look like a new install.
+       The effective id matches the original manifest's resolved "sams-planner"
+       URL; start_url still carries the public access parameter. */
+    data.id = new URL('sams-planner', start).href;
+    data.start_url = start.href;
+    data.scope = new URL('./', start).href;
+    (data.icons || []).forEach(function (icon) {
+      var src = new URL(icon.src, start);
+      if (code) src.searchParams.set('sharecode', code);
+      icon.src = src.href;
+    });
+    (data.shortcuts || []).forEach(function (shortcut) {
+      var dest = new URL(shortcut.url, start);
+      dest.search = start.search;
+      shortcut.url = dest.href;
+    });
+    var link = document.createElement('link');
+    link.id = 'app-manifest';
+    link.rel = 'manifest';
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/manifest+json' }));
+    document.head.appendChild(link);
+  })();
+</script>
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<link rel="alternate icon" type="image/png" href="icons/icon-192.png">
+<!-- iOS/iPadOS home-screen icon. Full-bleed and square: iOS applies its own
+     rounded mask, and a transparent PNG would land on a black square. -->
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="167x167" href="icons/apple-touch-icon-167.png">
+<link rel="apple-touch-icon" sizes="152x152" href="icons/apple-touch-icon-152.png">
+<link rel="preload" href="js/halcyon-bundle.js?v=2026-12-13.150" as="script">
+<link rel="stylesheet" href="css/app.min.css?v=2026-12-13.150">
+<style>
+  html, body { margin: 0; padding: 0; }
+  /* Pre-boot splash: shown until App.init() paints the real shell. */
+  #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+          justify-content: center; gap: 16px; background: #f2f4f8; z-index: 9999;
+          font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #0f1626;
+          transition: opacity .14s ease; }
+  html[data-theme="dark"] #boot { background: #07080d; color: #f4f6fb; }
+  html[data-skin="gnome"] #boot { background: #fafafb; color: rgba(0,0,6,.8); }
+  html[data-skin="gnome"][data-theme="dark"] #boot { background: #222226; color: #fff; }
+  #boot.is-gone { opacity: 0; pointer-events: none; }
+  #boot .b-mark { opacity: 1; }
+  #boot .b-name { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+  #boot .b-bar { width: 132px; height: 3px; border-radius: 99px; background: rgba(120,132,160,.22); overflow: hidden; }
+  #boot .b-bar i { display: block; width: 38%; height: 100%; border-radius: 99px;
+                   background: #2f5ef0; animation: bootSlide 1.05s cubic-bezier(.4,0,.2,1) infinite; }
+  html[data-theme="dark"] #boot .b-bar i { background: #6b93ff; }
+  @keyframes bootSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(310%); } }
+  .nojs { max-width: 460px; margin: 18vh auto; padding: 22px 24px; border-radius: 16px;
+          background: #fff; box-shadow: 0 12px 40px rgba(20,28,50,.14); line-height: 1.55; }
+</style>
+<script>try{var _t=localStorage.getItem('sp.theme');if(_t==='dark'||(!_t&&matchMedia&&matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
+<script>try{var _spQp='';try{_spQp=new URLSearchParams(location.search).get('skin')||'';}catch(e){}if(_spQp==='gnome'||(_spQp!=='original'&&localStorage.getItem('sp.skin')==='gnome')){var d=document.documentElement;d.setAttribute('data-skin','gnome');var a=localStorage.getItem('sp.gnaccent');if(a)d.setAttribute('data-gn-accent',a);var l=document.createElement('link');l.id='gnome-css';l.rel='stylesheet';var gu=new URL('css/gnome.min.css?v=2026-12-13.150',location.href);try{var gsc=new URL(location.href).searchParams.get('sharecode');if(gsc)gu.searchParams.set('sharecode',gsc);}catch(e){}l.href=gu.href;document.head.appendChild(l);}}catch(e){}</script>
+</head>
+<body>
+
+<div id="boot">
+  <div class="b-mark">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="66" height="66" aria-hidden="true"><defs><radialGradient id="ba" cx=".66" cy=".3" r=".72"><stop offset="0" stop-color="#4d6bff" stop-opacity=".55"/><stop offset="1" stop-color="#4d6bff" stop-opacity="0"/></radialGradient><linearGradient id="bp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#eceff7"/></linearGradient><linearGradient id="br" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4d6bff"/><stop offset="1" stop-color="#7c4ff1"/></linearGradient></defs><rect width="48" height="48" rx="10.8" fill="#141a2c"/><rect width="48" height="48" rx="10.8" fill="url(#ba)"/><rect x="12" y="9" width="24" height="31.8" rx="3.7" fill="url(#bp)" stroke="#b9c1d6" stroke-width=".6"/><rect x="22.8" y="14.8" width="10.4" height="1.6" rx=".8" fill="#c2c9db"/><rect x="22.8" y="20.2" width="10.4" height=".95" rx=".48" fill="#c2c9db"/><rect x="22.8" y="23.9" width="10.4" height=".95" rx=".48" fill="#c2c9db"/><rect x="22.8" y="27.6" width="10.4" height=".95" rx=".48" fill="#c2c9db"/><rect x="22.8" y="36.4" width="10.4" height=".95" rx=".48" fill="#c2c9db"/><path d="M16.5 8.9a.3.3 0 0 1 .3-.3h4.3a.3.3 0 0 1 .3.3l.4 11.9-.4 12h-.6l-1.9-2.7-1.9 2.7h-.5l.5-12z" fill="url(#br)"/></svg>
+  </div>
+  <div class="b-name">S-Planner</div>
+  <div class="b-bar"><i></i></div>
+</div>
+
+<noscript>
+  <div class="nojs">
+    <h1 style="margin:0 0 8px;font-size:19px">S-Planner needs JavaScript</h1>
+    <p style="margin:0;color:#5a6478">This planner stores everything on your own device and syncs in the browser.
+    Please enable JavaScript and reload the page. Your saved data is untouched.</p>
+  </div>
+</noscript>
+
+<div id="app">
+  <aside id="sidebar" class="sidebar" aria-label="Main navigation"></aside>
+  <header id="topbar" class="topbar"></header>
+  <div id="view-root" class="main" role="main">
+    <aside id="rail-root" class="rail" aria-label="Context"></aside>
+  </div>
+  <nav id="tabbar" class="tabbar" aria-label="Primary"></nav>
+  <button id="fab" class="fab" type="button" aria-label="Quick add">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>
+    </svg>
+  </button>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toastroot" role="status" aria-live="polite"></div>
+
+<!-- Production shell: css/app.min.css + js/halcyon-bundle.js (bundles js/app.js) -->
+<script src="js/build.js?v=2026-12-13.150" defer></script>
+<script src="js/halcyon-bundle.js?v=2026-12-13.150" defer></script>
+
+<script>
+  /* Remove the splash as soon as the shell has rendered (or after 20s as a safety net). */
+  (function () {
+    var boot = document.getElementById('boot');
+    function hide() {
+      if (!boot || boot.classList.contains('is-gone')) return;
+      boot.classList.add('is-gone');
+      setTimeout(function () { if (boot && boot.parentNode) boot.parentNode.removeChild(boot); }, 150);
+    }
+    window.__hideBoot = hide;
+    document.addEventListener('DOMContentLoaded', function () {
+      var root = document.getElementById('view-root');
+      var booted = function () { return !!(window.__spBooted || (root && root.querySelector('.main__col'))); };
+      if (!booted()) {
+        var t = setInterval(function () {
+          if (booted()) { clearInterval(t); hide(); }
+        }, 40);
+        /* 20s, not 6: on a slow or intercepted network the scripts may
+           legitimately take that long, and a spinner beats a black screen. */
+        setTimeout(function () { clearInterval(t); hide(); }, 20000);
+      } else {
+        hide();
+      }
+    });
+    window.addEventListener('error', hide);
+  })();
+
+  /* ---- Black-screen watchdog (V8.1.17) -------------------------------- *
+   * Whatever prevents the shell from painting — a failed script on a flaky
+   * network, a corrupt cache, an engine quirk — must never leave the user
+   * staring at a dead black page with no way out. Two stages, data untouched
+   * at both:                                                       *
+   *   1. ~8s without any UI: clear ONLY the service worker + CacheStorage   *
+   *      (never localStorage — that is the user's data) and reload once.   *
+   *   2. Still no UI after the reload: paint an inline safe-mode panel —   *
+   *      it lives in this file, so it works even if every app script is    *
+   *      gone — with Reload, Clear-caches-and-reload and Export-my-data.   */
+  (function () {
+    function hasUI() {
+      var root = document.getElementById('view-root');
+      return !!(window.__spBooted || (root && root.querySelector('.main__col')));
+    }
+    function clearShellCaches() {
+      var tasks = [];
+      try {
+        if ('serviceWorker' in navigator) {
+          tasks.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+            return Promise.all(rs.map(function (r) { return r.unregister(); }));
+          }).catch(function () {}));
+        }
+        if (window.caches && caches.keys) {
+          tasks.push(caches.keys().then(function (keys) {
+            return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+          }).catch(function () {}));
+        }
+      } catch (e) { /* best effort */ }
+      return Promise.all(tasks);
+    }
+    function exportData() {
+      var dump = {};
+      try {
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k && k.indexOf('samsplanner') === 0) dump[k] = localStorage.getItem(k);
+        }
+        dump['folio.v2.data'] = localStorage.getItem('folio.v2.data');
+      } catch (e) {}
+      /* The same envelope fields Store.exportEnvelope writes, so Settings >
+         Read data file (Store.validate) accepts this file. The raw keys stay. */
+      dump.app = 'sams-planner';
+      dump.kind = 'sams-planner-backup';
+      dump.exportedAt = new Date().toISOString();
+      try { dump.data = JSON.parse(dump['samsplanner.data.v1'] || 'null'); } catch (e) { dump.data = null; }
+      var now = new Date(), p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+      var day = now.getFullYear() + '-' + p2(now.getMonth() + 1) + '-' + p2(now.getDate());
+      var blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'splanner-backup-' + day + '.json';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+    }
+    function safeMode(detail) {
+      if (document.getElementById('safe-mode')) return;
+      var records = 0, bytes = 0;
+      try {
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k && k.indexOf('samsplanner') === 0) {
+            var v = localStorage.getItem(k) || '';
+            bytes += v.length;
+            /* The main file holds one array per collection; count their
+               entries (periods are factory rows, tombstones are deletes). */
+            if (k === 'samsplanner.data.v1') {
+              try {
+                var p = JSON.parse(v);
+                if (p && typeof p === 'object') Object.keys(p).forEach(function (c) {
+                  if (c !== 'periods' && c !== '_tombstones' && Array.isArray(p[c])) records += p[c].length;
+                });
+              } catch (e) {}
+            }
+          }
+        }
+      } catch (e) {}
+      var zh = (navigator.language || '').toLowerCase().indexOf('zh') === 0;
+      var wrap = document.createElement('div');
+      wrap.id = 'safe-mode';
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#0f1220;color:#f4f6fb;' +
+        'display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,sans-serif;overflow:auto;';
+      var box = document.createElement('div');
+      box.style.cssText = 'max-width:430px;width:100%;background:#1a1f33;border:1px solid #2c3554;border-radius:18px;' +
+        'padding:22px;display:flex;flex-direction:column;gap:12px;box-shadow:0 18px 60px rgba(0,0,0,.5);';
+      var h = document.createElement('h2');
+      h.style.cssText = 'margin:0;font-size:19px;';
+      h.textContent = zh ? 'S-Planner 启动失败，但你的数据安全' : 'S-Planner could not start — your data is safe';
+      var p1 = document.createElement('p');
+      p1.style.cssText = 'margin:0;font-size:13.5px;line-height:1.6;opacity:.85;';
+      p1.textContent = zh
+        ? ('应用界面没有成功加载（' + detail + '）。你的课程、作业、笔记和成绩全部保存在本机，不会被清除。')
+        : ('The interface did not load (' + detail + '). Your courses, homework, notes and grades are stored on this device and will not be touched.');
+      var p2 = document.createElement('p');
+      p2.style.cssText = 'margin:0;font-size:13.5px;';
+      p2.textContent = (zh ? '本机数据：约 ' : 'On-device data: ') + records + (zh ? ' 条记录 · ' : ' records · ') + Math.max(1, Math.round(bytes / 1024)) + ' KB';
+      function btn(label, primary, onClick) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.style.cssText = 'border:0;border-radius:12px;padding:13px 16px;font-size:15px;font-weight:600;cursor:pointer;' +
+          (primary ? 'background:#4f6df5;color:#fff;' : 'background:#2c3554;color:#f4f6fb;');
+        b.addEventListener('click', onClick);
+        return b;
+      }
+      box.appendChild(h);
+      box.appendChild(p1);
+      box.appendChild(p2);
+      box.appendChild(btn(zh ? '重新加载' : 'Reload', true, function () { location.reload(); }));
+      box.appendChild(btn(zh ? '清除应用缓存并重启（不碰数据）' : 'Clear app cache & restart (keeps data)', false, function () {
+        clearShellCaches().then(function () { location.reload(); });
+      }));
+      box.appendChild(btn(zh ? '导出我的数据备份' : 'Export my data backup', false, exportData));
+      wrap.appendChild(box);
+      document.body.appendChild(wrap);
+    }
+    window.__bootSafeMode = safeMode;
+    /* Which build is this page trying to run? The answer is stamped on the
+       script URLs, so it is readable even when every script failed. */
+    function buildStamp() {
+      try {
+        var s = document.querySelector('script[src*="build.js"]');
+        var m = /[?&]v=([^&"]+)/.exec(s ? s.src : '');
+        if (m) return m[1];
+      } catch (e) {}
+      return 'unknown';
+    }
+    /* Build stamps are YYYY-MM-DD.N. Compare them in order (date, then N);
+       returns 0 when either stamp is unreadable, so nothing acts on it. */
+    function cmpBuild(a, b) {
+      /* Same reading as Update.compareBuilds (app.js): a missing .N is .0. */
+      var ma = /^(\d{4}-\d{2}-\d{2})(?:\.(\d+))?$/.exec(String(a || '').trim());
+      var mb = /^(\d{4}-\d{2}-\d{2})(?:\.(\d+))?$/.exec(String(b || '').trim());
+      if (!ma || !mb) return 0;
+      if (ma[1] !== mb[1]) return ma[1] < mb[1] ? -1 : 1;
+      return Number(ma[2] || 0) - Number(mb[2] || 0);
+    }
+    var MAX_BUILD_KEY = 'sp.build.maxBooted';
+    var userActed = false;
+    ['pointerdown', 'keydown'].forEach(function (t) {
+      window.addEventListener(t, function () { userActed = true; }, { capture: true, once: true });
+    });
+
+    /* Once the shell has painted: this build works, so remember it as the
+       newest one seen, allow a later failure of the same build to retry the
+       cache clear, and drop the one-shot ?u= update marker from the address
+       (left in place, every later relaunch skipped the cache-first shell). */
+    function onBooted() {
+      var stamp = buildStamp();
+      try {
+        var max = localStorage.getItem(MAX_BUILD_KEY) || '';
+        if (stamp !== 'unknown' && (!max || cmpBuild(stamp, max) > 0)) localStorage.setItem(MAX_BUILD_KEY, stamp);
+        var hi = localStorage.getItem('samsplanner.highestBuild.v1') || '';
+        if (stamp !== 'unknown' && (!hi || cmpBuild(stamp, hi) > 0)) localStorage.setItem('samsplanner.highestBuild.v1', stamp);
+        localStorage.removeItem('boot.recover.' + stamp);
+      } catch (e) {}
+      try {
+        var here = new URL(location.href);
+        if (here.searchParams.has('u') && history.replaceState) {
+          here.searchParams.delete('u');
+          history.replaceState(history.state, '', here.pathname + here.search + here.hash);
+        }
+      } catch (e) {}
+    }
+    window.__onBooted = onBooted;
+
+    /* Downgrade guard. A phone that has already run a newer build must not
+       quietly keep running an older one (a stale cache bucket or an old
+       worker). Ask the network which build is current; only when it is newer
+       than this page, clear the app caches (never localStorage) and reload
+       once. One attempt per stamp, never offline, never after the user has
+       started using the page. A server that really serves an older build is
+       then simply accepted. */
+    function downgradeGuard() {
+      var stamp = buildStamp(), max = '';
+      try { max = localStorage.getItem(MAX_BUILD_KEY) || ''; } catch (e) { return; }
+      if (!max || cmpBuild(stamp, max) >= 0 || navigator.onLine === false) return;
+      var flag = 'boot.downgrade.' + stamp;
+      try { if (localStorage.getItem(flag) === '1') return; localStorage.setItem(flag, '1'); } catch (e) { return; }
+      var url = 'version.json?ts=' + Date.now();
+      try {
+        var sc = new URL(location.href).searchParams.get('sharecode');
+        if (sc) url += '&sharecode=' + encodeURIComponent(sc);
+      } catch (e) {}
+      var ctl = null;
+      try { ctl = new AbortController(); setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 6000); } catch (e) {}
+      fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+        return r.ok ? r.json() : null;
+      }).then(function (j) {
+        if (!j || cmpBuild(String(j.build || ''), stamp) <= 0 || userActed) return;
+        clearShellCaches().then(function () {
+          try {
+            var target = new URL(location.href);
+            target.searchParams.set('u', Date.now());
+            location.replace(target.href);
+          } catch (e) { location.reload(); }
+        });
+      }).catch(function () { /* offline or blocked: keep running this build */ });
+    }
+
+    /* A newer worker left `waiting` keeps the old one in charge for as long
+       as any window stays open, which on a home-screen app can be weeks. At
+       the start of a launch nothing has been typed yet, so let it take over
+       now and reload once, instead of only after an explicit Update now. If
+       the user has already started using the page, the switch waits for the
+       next launch. */
+    function activateWaitingWorker() {
+      if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
+      var key = 'sp.sw.coldActivate';
+      try { if (sessionStorage.getItem(key) === '1') return; } catch (e) { return; }
+      navigator.serviceWorker.getRegistration().then(function (reg) {
+        /* Only before the shell has painted: nothing can be lost yet. */
+        if (!reg || !reg.waiting || !reg.active || hasUI() || userActed) return;
+        var waiting = reg.waiting;
+        /* Only a NEWER build may take over. A worker installed while the
+           server briefly served an older sw.js (backup lag, rollback) would
+           otherwise replace this build at launch: the phone downgrade. */
+        var ch = new MessageChannel(), done = false;
+        ch.port1.onmessage = function (ev) {
+          if (done) return; done = true;
+          var m = /-(\d{8})(\d+)$/.exec(String(ev.data && ev.data.version || ''));
+          var c = /^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/.exec(buildStamp());
+          if (!m || !c) return;
+          var wDay = m[1], cDay = c[1] + c[2] + c[3];
+          var newer = wDay > cDay || (wDay === cDay && Number(m[2]) > Number(c[4]));
+          if (!newer || hasUI() || userActed) return;
+          try { sessionStorage.setItem(key, '1'); } catch (e) { return; }
+          navigator.serviceWorker.addEventListener('controllerchange', function () {
+            if (userActed) return;
+            location.reload();
+          });
+          waiting.postMessage({ type: 'SKIP_WAITING' });
+        };
+        setTimeout(function () { done = true; }, 800);
+        waiting.postMessage({ type: 'GET_VERSION' }, [ch.port2]);
+      }).catch(function () {});
+    }
+    try { activateWaitingWorker(); } catch (e) {}
+    try { downgradeGuard(); } catch (e) {}
+
+    function watchdog() {
+        if (hasUI()) { onBooted(); return; }
+        if (document.getElementById('safe-mode')) return;
+        /* Never interrupt a page that is still loading: on a slow or
+           intercepted network the scripts can legitimately take longer, and
+           clearing caches mid-download makes the next load worse, not better.
+           Only a page whose loading has FINISHED without producing any UI is
+           actually broken. Check again once it has. */
+        if (document.readyState !== 'complete') {
+          window.addEventListener('load', function () { setTimeout(watchdog, 4000); }, { once: true });
+          return;
+        }
+        /* Offline, a cache clear only throws away the shell this launch
+           needs; the next attempt would have nothing to start from. */
+        if (navigator.onLine === false) { safeMode('offline'); return; }
+        var stamp = buildStamp();
+        var tried = false;
+        try { tried = localStorage.getItem('boot.recover.' + stamp) === '1'; } catch (e) {}
+        if (!tried) {
+          try { localStorage.setItem('boot.recover.' + stamp, '1'); } catch (e) {}
+          clearShellCaches().then(function () {
+            try {
+              var target = new URL(location.href);
+              target.searchParams.set('u', Date.now());
+              location.replace(target.href);
+            } catch (e) { location.reload(); }
+          });
+        } else {
+          safeMode('cache cleared, still not rendering');
+        }
+    }
+    document.addEventListener('DOMContentLoaded', function () {
+      /* Record a successful boot as soon as the shell paints. */
+      var seen = setInterval(function () {
+        if (hasUI()) { clearInterval(seen); onBooted(); }
+      }, 250);
+      setTimeout(function () { clearInterval(seen); watchdog(); }, 15000);
+    });
+  })();
+</script>
+</body>
+</html>

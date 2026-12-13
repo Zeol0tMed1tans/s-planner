@@ -1,0 +1,25 @@
+{
+  "build": "2026-12-13.150",
+  "version": "V9.3.0",
+  "published": "2026-12-13",
+  "notes": [
+    "Notes Galaxy overhauled: zero-lag 60fps rendering with all subject labels displayed simultaneously directly above each designated star on phone, foldable, tablet and desktop, plus cleaner Course Hub & Passport in Fast List without auto-generated spam notes.",
+    "Fast < 2s cold startup with deferred background prewarming, parallel service-worker caching, monotonic anti-rollback protection, and a calm native live-percentage (0%–100%) update progress sheet that never whites out.",
+    "Accurate SHSID GPA weights (fixed C- = 2.3, English S+ = -0.35, missing S+/H+ tiers, TOK+EE unweighted handling, custom per-course offsets, and one-tap Sync from My Grades) plus independent per-subject Overall Grade formulas and an Essay category.",
+    "Homework & Calendar upgrades: Timer in main sidebar, Homework file attachments + dedicated Files tab, Custom categories, Correction status auto-synced to Mistake Log, editable completion date, School Holidays calendar, and Next School Day due banner.",
+    "Timetable fixes: Odd (A) / Even (B) switcher stays strictly synced with the rendered grid, O/E & folder color picker per lesson, flexible time entry (e.g. 16-00), unified 45-min = 1.0 lesson-hour math, compact side-by-side layout, and full 0%–100% OCR import progress bar with fixed List-mode subject picker.",
+    "Study Tools upgrades: Subject filter across Tools, aligned Study Log bar graph with Balanced/Linear scale + daily mini-calendar + inline edit, Periodic Table orbital notation & valence box diagrams for all 118 elements, unified Function Grapher & Table, custom Formula Sheet entries, and Homework-linked Mistake Log.",
+    "Data protection: permanent server archive snapshots for pairing codes (recoverable years later), single-device Cloud Sync recommendation, automatic IndexedDB/OPFS Vault mirroring, bindable auto-sync local file, and portable .splanner.json backup/restore.",
+    "Mobile UI polish & searchable Complete User Manual in Help."
+  ],
+  "notesZh": [
+    "星系笔记全面优化：手机、折叠屏、平板与电脑均保持 60fps 流畅渲染，所有科目标签同时清晰悬浮在对应主星正上方不滞后；极速列表升级为课程主页与课程护照，不再刷屏自动占位笔记。",
+    "极速 2 秒内冷启动：后台延迟预热、并行离线缓存、单调递增防回退锁，以及平滑精准的 0%–100% 原生风格更新进度面板，更新绝不白屏卡死。",
+    "精准 SHSID GPA 权重（修复 C- = 2.3、English S+ = -0.35、补全 S+/H+ 档位、修复 TOK+EE 非加权计算、支持自定义加权偏移与一键从成绩同步），并新增各科独立总评公式与 Essay 类别。",
+    "作业与日历升级：左侧栏直达计时器、作业附件上传与专属文件库、自定义作业分类、订正状态自动同步错题本、可编辑完成日期、校历放假标记与下个上学日作业提醒。",
+    "课表全面修复：单双周切换与课表渲染严格一致，支持单节单双周与科目文件夹配色选择、灵活时间输入（如 16-00）、统一 45 分钟 = 1.0 课时换算、紧凑并排布局，以及 0%–100% OCR 导入进度条与列表模式科目下拉修复。",
+    "学习工具升级：按科目筛选工具、专注记录对齐柱状图（均衡/线性双刻度）+ 每日迷你日历 + 内联编辑、元素周期表全 118 元素轨道排布与价层电子轨道图、函数图像与数值表合二为一、公式本支持自定义公式、错题本支持关联作业。",
+    "多重数据保护：服务器永久归档配对码快照（换新设备或多年后仍可完整恢复）、单设备云同步引导、本地 VaultDB/OPFS 自动镜像、可绑定自动同步本地文件及 .splanner.json 一键迁移备份。",
+    "移动端界面细节打磨（修复顶部透字与提示条遮挡），并在帮助页内置可搜索的完整使用手册。"
+  ]
+}
