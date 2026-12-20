@@ -1,0 +1,144 @@
+/* Keep the window and modal content aligned when scrolling starts. */
+html, .dlg__body, .note-desk__main { scrollbar-gutter: stable; }
+.app, .dlg, .note-desk { user-select: none; -webkit-user-select: none; }
+:is(input,textarea,[contenteditable],pre,code,.note-md,.att-preview-text,[data-selectable]),
+.note-md * { user-select: text; -webkit-user-select: text; }
+.topbar__title { font-weight: 750; font-size: clamp(1.04rem,1.5vw,1.24rem); }
+.card__title { font-size: 1rem; font-weight: 700; margin: 0; }
+.card__head, .topbar, .note-fmtbar, .vanir-filter-strip { align-items: center; }
+button svg { flex-shrink: 0; }
+.btn.btn--primary, .btn.btn--primary:is(:hover,:focus-visible) {
+  background: var(--grad-brand);
+  color: var(--primary-foreground);
+  border-color: var(--lg-drop-edge);
+  transition: filter 150ms ease, box-shadow 150ms ease, transform 100ms ease;
+}
+.btn.btn--primary:hover { filter: brightness(1.04); }
+.btn.btn--primary:not(.btn--xs) { padding-inline: 16px; }
+.btn.btn--primary.btn--xs { padding-inline: 12px; }
+.btn--soft:not(.is-active) { font-weight: 600; }
+.seg { padding: 4px; gap: 4px; align-items:center; max-width:100%; }
+.seg .seg__btn { flex: 1 0 auto; justify-content:center; padding-block: 5px; line-height:1.25; }
+.seg .seg__btn:not(.is-active) { background: transparent; border-color: transparent; }
+.seg .seg__btn:not(.is-active):hover { background: var(--hover); color: var(--foreground); }
+/* Use the button itself for its fill. The old animated proxy could move
+   independently of translated labels or the scroll position of a tab row. */
+.seg[data-seg-ready="1"]::before { display:none; }
+.seg .seg__btn.is-active, .seg .seg__btn.is-active:hover {
+  background: var(--grad-brand); border-color:var(--lg-drop-edge);
+  color:var(--primary-foreground); box-shadow:var(--lg-drop-in);
+}
+.seg .seg__btn:is(:hover,:active), .seg .seg__btn.is-active { transform: none; }
+.seg .seg__btn { transition: background-color .15s, color .15s; font-weight: 650; }
+.dlg .kv-row .seg { min-width:min(16rem,100%); }
+.dlg .kv-row .seg__btn { flex:1 1 0; }
+[data-testid=settings-tablist] .seg__btn { flex:1 0 auto; }
+[data-testid^=settings-panel] .card__body { gap:0; }
+[data-testid^=settings-panel] .kv-row { padding-block: 13px; }
+[data-testid^=settings-panel] .kv-row .seg { flex-wrap:wrap; }
+[data-testid=settings-panel-general] select { width:auto; }
+[data-testid=today-mode-bar] { scroll-margin-top: calc(var(--topbar-h) + 36px); }
+.stack:has(> .vanir-filter-strip) { scroll-margin-top:calc(var(--topbar-h) + 36px); }
+.ico-spin-ring:not([aria-busy=true] *,[data-running="1"] *) { animation: none; }
+.taskrow__dot, .subj-color-dot { display:inline-block; flex:none; margin-inline:2px; box-shadow:none; }
+.taskrow__dot { width:8px; height:8px; border-radius:50%; }
+[data-testid=note-card-header], [data-testid=note-card-header] > div { padding-block:2px; }
+.subj-mgr-main, .taskrow__subj { min-width:0; }
+[data-testid=tt-color-row-head] { align-items:center; flex-wrap:wrap; }
+[data-testid=tt-color-row-head] .row { padding-inline-start:3px; }
+[data-testid=tt-week-seg] { flex-wrap:wrap; }
+.row:has(> [data-testid=tt-import-btn]) { align-items:center; }
+.row:has(> [data-testid=tt-import-btn]) .btn--sm { min-height:36px; }
+.tt-grid-wrap.card {
+  padding:0; overflow:auto; border:1px solid var(--border-strong);
+  border-radius:var(--r-card); max-width:100%;
+}
+.tt-table {
+  width:100%; min-width:810px; table-layout:fixed; border-spacing:0;
+  border-collapse:separate; font-variant-numeric:tabular-nums;
+}
+.tt-table :is(th,td) {
+  padding:0; vertical-align:middle;
+  border-right:1px solid var(--border-strong); border-bottom:1px solid var(--border-strong);
+}
+.tt-table tr > :last-child { border-right:0; }
+.tt-table tbody tr:last-child > * { border-bottom:0; }
+.tt-table th { padding:10px 6px; background:var(--surface-2); text-align:center; }
+.tt-table tr > th:first-child {
+  width:100px; position:sticky; left:0; z-index:1; background:var(--popover);
+}
+.tt-table tbody th { line-height:1.65; }
+.tt-table td { height:4.2rem; }
+.tt-table .tt-cell {
+  margin:0; width:100%; height:100%; min-height:4.2rem; min-width:0;
+  display:flex; flex-direction:column; align-items:stretch; justify-content:center;
+  border:none; border-radius:0; padding:8px 9px; gap:3px; overflow-wrap:anywhere;
+  font-size:.85rem; color:var(--foreground); background:transparent;
+}
+.tt-table .tt-cell[style] { border-left-style:solid; }
+.tt-table .tt-cell .row { gap:0; line-height:1.35; }
+.tt-table .tt-cell .taskrow__dot { display:none; }
+.tt-table .tt-cell:not([style]) { align-items:center; color:var(--muted-foreground); }
+.tt-table .tt-cell:is(:hover,:focus-visible) { box-shadow:inset 0 0 0 2px var(--accent-ink); transform:none; }
+.tt-table .cmdk__meta { white-space:normal; color:var(--secondary-foreground); }
+.note-card__excerpt {
+  display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical;
+  line-height:1.5; color:var(--secondary-foreground);
+}
+.note-card__excerpt :is(p,h2,h3,h4,ul,ol,pre) { margin:0; font-size:inherit; line-height:inherit; }
+.note-card__excerpt :is(ul,ol) { padding-left:1.2em; }
+.note-card__excerpt .note-md__spacer { display:none; }
+.note-grid { overflow:auto; max-width:100%; }
+.note-grid table { border-collapse:collapse; width:100%; font-size:.9em; }
+.note-grid :is(th,td) { padding:6px 10px; border:1px solid var(--border-strong); text-align:start; }
+.note-card__excerpt .note-grid { display:none; }
+.planner-menu { margin:0; padding:5px; border:1px solid var(--border-strong); background:var(--popover);
+  color:var(--foreground); border-radius:14px; box-shadow:0 12px 36px #0004; }
+.planner-menu button { display:block; text-align:start; width:100%; padding:10px 14px; border-radius:9px; }
+.planner-menu button:is(:hover,:focus-visible) { background:var(--accent-soft); }
+.planner-menu::backdrop { background:transparent; }
+@media(max-width:768px) {
+  .seg { overflow-x:auto; padding:3px; gap:3px; }
+  [data-testid=settings-tablist] .seg__btn { padding-inline:10px; }
+  .kv-row .seg { max-width:100%; }
+  .dlg .kv-row .seg { width:100%; }
+  .tt-table tr > th:first-child { width:80px; }
+  .tt-table { min-width:740px; }
+  .tt-table .tt-cell { padding-inline:6px; }
+  .tt-table tbody th { font-size:11px; }
+}
+@media(prefers-reduced-motion:reduce) { .btn.btn--primary,.seg .seg__btn { transition:none; } }
+.ob-field-row .seg { width:min(19rem,100%); }
+.ob-field-row .seg .seg__btn { flex:1 1 0; padding-inline:8px; }
+.ob-pane, .ob-field-row { user-select:none; }
+.tt-table th .cmdk__meta { white-space:pre-line; }
+@media(max-width:540px) {
+  .ob-field-row .seg { width:100%; }
+  .notes-list { grid-template-columns:minmax(0,1fr); }
+  .note-desk .note-fmtbar { overflow:auto; }
+  .note-desk .note-fmtbar__mode { flex:none; }
+}
+/* Fixed chrome uses the viewport on smaller screens. A permanent scroll
+   track there keeps the margins stable even with non-overlay scrollbars. */
+@media (max-width:899px) {
+  html { scrollbar-gutter:auto; overflow-y:scroll; }
+  .topbar, .tabbar { left:12px; right:12px; }
+}
+@media (max-width:540px) {
+  .topbar { padding-inline:10px; gap:6px; }
+  .topbar__actions { gap:3px; }
+  .topbar__actions .iconbtn { width:32px; min-width:32px; height:34px; }
+  .topbar__title { font-size:15px; }
+  body[data-notes-mode="list"] #notes-mode-btn { display:none; }
+  body[data-notes-mode="galaxy"] .topbar__titles { display:none; }
+  body[data-notes-mode="galaxy"] .topbar__actions { flex:1 1 auto; min-width:0; overflow-x:auto; justify-content:safe center; }
+  [data-testid=settings-tablist] { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-radius:18px; }
+  [data-testid=settings-tablist] .seg__btn { min-width:0; padding-inline:4px; }
+}
+@media (max-width:374px) {
+  .topbar { padding-inline:7px; gap:4px; }
+  .topbar__actions { gap:2px; }
+  .topbar__actions .iconbtn { width:30px; min-width:30px; }
+  .topbar__title { font-size:14px; }
+  .topbar .flux-btn { padding-inline:6px; }
+}

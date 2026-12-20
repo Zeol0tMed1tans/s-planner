@@ -1,0 +1,2 @@
+# Preserve exact web bytes for subresource integrity on Windows checkouts.
+app/** -text
