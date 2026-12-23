@@ -1322,6 +1322,10 @@
       h.appendChild(add);
 
       var b = el('div', 'card__body');
+      var extract = el('button', 'btn btn--sm', ZH() ? '从笔记提取' : 'Extract from Notes');
+      extract.type = 'button';
+      extract.onclick = function () { global.Desk.open('cards'); };
+      b.appendChild(extract);
       b.style.display = 'flex';
       b.style.flexDirection = 'column';
       b.style.gap = '14px';

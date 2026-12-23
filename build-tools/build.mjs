@@ -56,6 +56,7 @@ const HALCYON = [
   'js/transfer.js',
   'js/timetable-parse.js',
   'js/timetable-import.js',
+  'js/desk.js',
   'js/app.js',
 ];
 
@@ -137,6 +138,14 @@ async function main() {
 
   const shellCss = '/* sp-build: ' + stamp + ' */\n' + css.code + gnomeCss.code;
 
+  if (split) {
+    const { bridgewaterEngines } = await import('./bridgewater.mjs');
+    const desk = await esbuild.transform(bridgewaterEngines() + '\n;' + read('js/desk-actions.js'), {
+      minify: true, target: 'es2015', charset: 'utf8', legalComments: 'inline'
+    });
+    if (CHECK && desk.code !== read('js/halcyon-desk.js')) throw new Error('Rebuild halcyon-desk.js');
+    write('js/halcyon-desk.js', desk.code);
+  }
   if (CHECK) {
     const oldLen = read('js/halcyon-bundle.js').length;
     console.log('halcyon-bundle.js  built ' + js.code.length + ' B, committed ' + oldLen + ' B');

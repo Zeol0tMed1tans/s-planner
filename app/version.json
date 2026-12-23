@@ -1,7 +1,7 @@
 {
-  "build": "2026-12-12.139",
+  "build": "2026-12-23.143",
   "version": "V9.2.1",
-  "published": "2026-12-12",
+  "published": "2026-12-23",
   "notes": [
     "Place subject stars within the rendered Andromeda field and keep phone labels close to their anchors.",
     "Add a direct Galaxy Fly action with the existing return controls.",

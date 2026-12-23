@@ -355,7 +355,13 @@
           meta.appendChild(el('span', '', U.formatDateShort(m.date, global.Store.settings().lang)));
           main.appendChild(meta);
           if (m.wrong) main.appendChild(el('div', 'mkrow__wrong', m.wrong));
-          if (m.fix) main.appendChild(el('div', 'mkrow__fix', m.fix));
+          if (m.fix) {
+            main.appendChild(el('div', 'mkrow__fix', m.fix));
+            var makeCard = el('button', 'btn btn--sm', L('Create flashcard', '生成记忆卡'));
+            makeCard.type = 'button';
+            makeCard.onclick = function () { global.Desk.open('cards', m); };
+            main.appendChild(makeCard);
+          }
           row.appendChild(main);
 
           var toggle = el('button', 'btn btn--sm' + (m.reviewed ? ' btn--soft' : ''), m.reviewed ? L('Fixed', '已掌握') : L('Mark fixed', '标记掌握'));

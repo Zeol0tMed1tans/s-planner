@@ -14,8 +14,8 @@
    new icon. Activate deletes every cache whose name is not the current pair, so
    the bump is what forces a clean re-precache instead of relying on the
    network-first path to refresh each file one by one. */
-var VERSION = 'sp-v921-20261212139';
-var BUILD = '2026-12-12.139';
+var VERSION = 'sp-v921-20261223143';
+var BUILD = '2026-12-23.143';
 var SHELL_CACHE = VERSION + '-shell';
 var RUNTIME_CACHE = VERSION + '-runtime';
 var IN_FLIGHT = {};
@@ -234,7 +234,7 @@ async function installShell() {
   for (var rel of refs) await precacheOne(cache, rel, true);
   // Commit the launch page only after its entire bootstrap is available offline.
   await cache.put('index.html', res);
-  for (var chunk of ['js/halcyon-tools.js','js/halcyon-release.js','folio/folio-bundle.js']) {
+  for (var chunk of ['js/halcyon-desk.js','js/halcyon-tools.js','js/halcyon-release.js','folio/folio-bundle.js']) {
     await precacheOne(cache, chunk + '?v=' + BUILD, false);
   }
   for (var extra of ['manifest.webmanifest', 'icons/icon.svg', 'icons/favicon.svg', 'icons/icon-192.png']) {

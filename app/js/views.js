@@ -515,6 +515,7 @@
     if (global.Theme && global.Theme.hasArt('banner')) frag.appendChild(bannerStrip());
     else frag.appendChild(coverPrompt());
     frag.appendChild(mobileTodayStrip());
+    frag.appendChild(global.Desk.toolbar());
     var lang = s.lang;
     var cal = card(null, null);
 

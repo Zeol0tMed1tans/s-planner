@@ -9,9 +9,9 @@
   global.APP_CHANNEL = 'release';
   global.RELEASES = [
 {
-      "build": "2026-12-12.139",
+      "build": "2026-12-23.143",
       "version": "V9.2.1",
-      "date": "2026-12-12",
+      "date": "2026-12-23",
       "channel": "release",
       "title": {
         "en": "V9.2.1: Galaxy placement, Rim Glass and layout fixes",

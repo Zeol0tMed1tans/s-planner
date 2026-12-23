@@ -313,9 +313,14 @@
     if (!F.data.settings.importPlanner) { F.render(); return; }
 
     /* 2. one hub note per subject ------------------------------------ */
+    var perSubject = Object.create(null);
+    tt.forEach(function (e) {
+      (perSubject[e.subjectId] || (perSubject[e.subjectId] = [])).push(e);
+    });
+    var knownHubs = new Set(F.data.notes.filter(function (n) { return !n._del; }).map(function (n) { return n.id; }));
     subjects.forEach(function (s) {
       var name = (zh && s.nameZh) ? s.nameZh : (s.name || 'Subject');
-      var lessons = tt.filter(function (e) { return e.subjectId === s.id; })
+      var lessons = (perSubject[s.id] || [])
         .sort(function (a, b) {
           if (a.day !== b.day) return a.day - b.day;
           var pa = periodById[a.periodId], pb = periodById[b.periodId];
@@ -323,6 +328,9 @@
         });
 
 
+      // A planner subject may exist before its first lesson. Preserve any
+      // previous hub, but don't generate a new empty course in Notes.
+      if (!lessons.length && !knownHubs.has('hub_' + s.id)) return;
       var md = [];
       md.push('_Kept in step with S-Planner. Edit this note and it becomes yours — the planner will stop updating it._');
       md.push('');

@@ -301,7 +301,7 @@
          button deletes, the first focus goes to Cancel instead. */
       var focusTarget = panel.querySelector('[data-autofocus], input:not([type="hidden"]), textarea, select, button.btn--primary:not(.btn--danger)') ||
         actions.querySelector('.btn:not(.btn--danger)');
-      if (focusTarget) setTimeout(function () { try { focusTarget.focus(); } catch (e) {} }, 120);
+      if (focusTarget) setTimeout(function () { try { if (!settled && !panel.contains(document.activeElement)) focusTarget.focus(); } catch (e) {} }, 120);
     });
   };
 

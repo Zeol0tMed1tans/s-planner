@@ -9706,3 +9706,31 @@ html[data-theme][data-surface="glass"][data-glass="rim"] body[data-view="folio"]
 html[data-theme][data-surface="glass"][data-glass="rim"] body[data-view="folio"][data-notes-mode="galaxy"] #topbar #notes-mode-btn {
   box-shadow: var(--lg-control-rim, none) !important;
 }
+
+/* On-demand planner tools use the active S-Planner theme. */
+.desk-bar, .desk-line { display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-width:0; }
+.desk-bar { margin-block: 8px 14px; }
+.desk-bar .btn, .desk-line .btn { min-height:36px; padding-inline:15px; }
+.desk-stack { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; }
+.desk-item { margin:0; min-width:0; padding:14px; border:1px solid var(--line,currentColor); border-radius:16px;
+  display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,164px),1fr)); }
+.desk-item legend { max-width:100%; overflow-wrap:anywhere; padding:0 6px; font-weight:600; }
+.desk-field { min-width:0; display:grid; gap:6px; font-size:13px; }
+.desk-field[hidden], .desk-hint[hidden] { display:none; }
+.desk-field .input { width:100%; min-width:0; box-sizing:border-box; min-height:40px; padding:9px 12px; }
+.desk-field textarea.input { resize:vertical; height:auto; line-height:1.5; }
+.desk-hint { display:block; grid-column:1/-1; font-weight:400; font-size:13px; line-height:1.5; opacity:.84; }
+.desk-task { flex:1; text-align:start; color:inherit; font:inherit; font-weight:600; background:transparent; border:0;
+  padding:6px 0; overflow-wrap:anywhere; min-width:0; cursor:pointer; }
+.desk-task:hover { text-decoration:underline; }
+:root[data-flux="1"] { --blur-glass:0px; }
+:root[data-flux="1"] body *, :root[data-flux="1"] body *::before, :root[data-flux="1"] body *::after {
+  animation-duration:1ms!important; animation-iteration-count:1!important; transition-duration:0s!important;
+  -webkit-backdrop-filter:none!important; backdrop-filter:none!important; scroll-behavior:auto!important;
+}
+.desk-bar:empty { display:none; }
+.desk-line > span { min-width:0; overflow-wrap:anywhere; }
+@media (max-width:540px) {
+  .desk-bar { gap:7px; }
+  .desk-bar .btn { flex:1 1 auto; padding-inline:12px; }
+}

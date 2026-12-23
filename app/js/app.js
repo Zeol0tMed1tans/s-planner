@@ -232,6 +232,7 @@
   /* ------------------------------------------------------------------ */
   App.init = function () {
     global.Store.init();
+    global.Desk.init();
     global.I18N.setLang(global.Store.settings().lang || 'en');
     applyTheme();
     applyUiMode();
@@ -2075,6 +2076,10 @@
   }
   function buildSearchIndex() {
     var out = [], S = global.Store;
+    global.Desk.commands().forEach(function (cmd) {
+      searchAdd(out, 'command', cmd[0], global.Desk.label(cmd[1], cmd[2]), cmd[3],
+        cmd.slice(0,4), cmd[4]);
+    });
     S.all('homework').forEach(function (h) {
       /* Subtasks store their text in `text` (older imports used `title`). */
       var subs = (h.subtasks || []).map(function (x) { return x && (x.text || x.title); }).filter(Boolean);
@@ -2174,7 +2179,7 @@
     var lang = global.I18N.getLang();
     var L = function (en, zh) { return lang === 'zh' ? zh : en; };
     var groups = [
-      ['task', L('Homework', '作业')], ['todo', L('To-Do', '待办')], ['event', L('Events', '日程')],
+      ['command', L('Actions', '操作')], ['task', L('Homework', '作业')], ['todo', L('To-Do', '待办')], ['event', L('Events', '日程')],
       ['note', L('Notes & vocabulary', '笔记与词汇')], ['subject', L('Subjects', '科目')],
       ['timetable', L('Timetable', '课表')], ['tool', L('Tools', '工具')]
     ];
@@ -2666,6 +2671,12 @@
       kindSeg.appendChild(kb);
     });
     form.appendChild(kindSeg);
+    var smart = document.createElement('button');
+    smart.className = 'btn btn--sm field--wide';
+    smart.type = 'button';
+    smart.textContent = global.Desk.label('Smart capture · multiple items', '智能速记 · 批量添加');
+    smart.onclick = function () { global.Desk.open('capture', f._input.value, true); };
+    form.appendChild(smart);
 
     /* The field says what to type; the dialog title already says "Quick add". */
     var f = global.UI.field({ label: G(T('hw_title'), ''), name: 'title', autofocus: true, placeholder: T('quick_add_hint'), wide: true });
@@ -4015,6 +4026,13 @@
     var b = document.createElement('div');
     b.className = 'card__body';
 
+    b.appendChild(switchRow(global.Desk.label('Flux mode', '节能模式'),
+      global.Desk.label('Reduce animation and glass blur on this device.', '减少本机的动画和玻璃模糊效果。'),
+      global.Desk.flux(), global.Desk.setFlux));
+    var shortcuts = global.Views.el('button', 'btn btn--sm', global.Desk.label('Calendar shortcuts', '日历快捷方式'));
+    shortcuts.type = 'button';
+    shortcuts.onclick = global.Desk.customize;
+    b.appendChild(shortcuts);
     var themeRow = document.createElement('div');
     themeRow.className = 'switchrow';
     var tx = document.createElement('div');
